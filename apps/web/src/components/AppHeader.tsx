@@ -4,6 +4,7 @@ import { Logo, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
+import { useBridge } from '@/lib/bridge-client';
 import { useSession } from '@/lib/session';
 import { SignInDialog } from './SignInDialog';
 
@@ -43,6 +44,7 @@ export function AppHeader() {
           })}
         </nav>
         <div className="ml-auto flex items-center gap-3">
+          <BridgeChip />
           {session.status === 'signed-in' ? (
             <Link
               href="/settings"
@@ -66,6 +68,29 @@ export function AppHeader() {
       </div>
       {signingIn && <SignInDialog onClose={() => setSigningIn(false)} />}
     </header>
+  );
+}
+
+function BridgeChip() {
+  const { status } = useBridge();
+  const copy: Record<typeof status, { label: string; dot: string }> = {
+    unpaired: { label: 'not paired', dot: 'bg-faint' },
+    connecting: { label: 'connecting', dot: 'bg-warn' },
+    unreachable: { label: 'agent not running', dot: 'bg-faint' },
+    connected: { label: 'connected', dot: 'bg-ok' },
+    'bad-token': { label: 'pair again', dot: 'bg-danger' },
+  };
+  const c = copy[status];
+  return (
+    <Link
+      href="/settings#agents"
+      data-testid="bridge-chip"
+      data-status={status}
+      className="hidden items-center gap-2 rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-ink sm:inline-flex"
+    >
+      <span className={cx('h-1.5 w-1.5 rounded-full', c.dot)} aria-hidden="true" />
+      Agent bridge · {c.label}
+    </Link>
   );
 }
 

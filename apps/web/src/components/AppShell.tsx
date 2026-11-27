@@ -2,8 +2,10 @@
 
 import { requestPersistentStorage } from '@cuecast/core';
 import { useEffect, type ReactNode } from 'react';
+import { startBridge } from '@/lib/bridge-client';
 import { startSender } from '@/lib/sender';
 import { installTestHooks } from '@/lib/test-hooks';
+import { AgentPickerPrompt } from './AgentPrompts';
 import { AppHeader } from './AppHeader';
 import { SharingIndicator, Toasts } from './Overlays';
 
@@ -22,6 +24,7 @@ export function AppShell({
     // Ask once up front so recordings survive low-disk eviction.
     void requestPersistentStorage();
     startSender();
+    startBridge();
     installTestHooks();
   }, []);
 
@@ -30,6 +33,7 @@ export function AppShell({
       <AppHeader />
       {children}
       <SharingIndicator recording={recording} />
+      <AgentPickerPrompt />
       <Toasts />
     </>
   );

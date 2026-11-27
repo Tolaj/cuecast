@@ -19,7 +19,8 @@ const csp = [
   "img-src 'self' blob: data:",
   "media-src 'self' blob:",
   "font-src 'self'",
-  `connect-src 'self' ${wsOrigin} ${GOOGLE}/gsi/`,
+  // ws://127.0.0.1:* is the local cuecast-mcp bridge (any port, configurable by the user).
+  `connect-src 'self' ${wsOrigin} ${GOOGLE}/gsi/ ws://127.0.0.1:*`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

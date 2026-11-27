@@ -1,0 +1,290 @@
+'use client';
+
+import {
+  ScreenRecorder,
+  captureFrame,
+  defaultRecordingName,
+  downloadBlob,
+  extFor,
+  makeThumbnail,
+  safeFilename,
+  type CaptureSource,
+  type RecorderState,
+  type RecordingResult,
+  type StoredRecording,
+} from '@cuecast/core';
+import type { Marker } from '@cuecast/protocol';
+import { useSyncExternalStore } from 'react';
+import { saveRecording } from './library';
+import { toast } from './toast';
+
+/**
+ * One recorder per tab, shared by the page UI and the agent bridge, so a recording an agent starts
+ * shows up on screen and the human can pause or stop it.
+ */
+
+export interface StartOptions {
+  source: CaptureSource;
+  systemAudio: boolean;
+  mic: boolean;
+  title?: string | undefined;
+  /** Set when an AI agent asked for the recording (shown in a banner). */
+  agent?: string | undefined;
+}
+
+export interface RecordingSnapshot {
+  state: RecorderState | 'starting';
+  elapsedMs: number;
+  markers: Marker[];
+  agent: string | null;
+  /** An agent asked to record but the browser needs a click on "Choose what to share". */
+  pendingAgentStart: { agent: string | null; source: CaptureSource } | null;
+}
+
+export class RecordingError extends Error {
+  constructor(
+    readonly code:
+      'already-recording' | 'not-recording' | 'picker-cancelled' | 'picker-timeout' | 'unsupported',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const PICKER_WAIT_MS = 60_000;
+
+let snap: RecordingSnapshot = {
+  state: 'idle',
+  elapsedMs: 0,
+  markers: [],
+  agent: null,
+  pendingAgentStart: null,
+};
+const listeners = new Set<() => void>();
+const SERVER: RecordingSnapshot = snap;
+
+function set(patch: Partial<RecordingSnapshot>): void {
+  snap = { ...snap, ...patch };
+  for (const l of listeners) l();
+}
+
+let recorder: ScreenRecorder | null = null;
+let ticker: ReturnType<typeof setInterval> | null = null;
+let pendingTitle: string | undefined;
+const stopWaiters: ((r: StoredRecording | null) => void)[] = [];
+let pendingStart: {
+  opts: StartOptions;
+  resolve: () => void;
+  reject: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+} | null = null;
+
+async function persist(
+  result: RecordingResult,
+  title: string | undefined,
+): Promise<StoredRecording | null> {
+  if (!result.blob.size) {
+    toast('Nothing was recorded.', 'warn');
+    return null;
+  }
+  const createdAt = Date.now();
+  const rec: StoredRecording = {
+    id: crypto.randomUUID(),
+    name: title?.trim() || defaultRecordingName(createdAt),
+    createdAt,
+    durationMs: result.durationMs,
+    mime: result.mime,
+    size: result.blob.size,
+    markers: result.markers,
+    blob: result.blob,
+    thumb: await makeThumbnail(result.blob).catch(() => null),
+  };
+  try {
+    await saveRecording(rec);
+    toast('Saved in this browser.');
+  } catch (e) {
+    toast(
+      `Couldn't save to this browser: ${(e as Error).message}. Downloading instead.`,
+      'error',
+      8000,
+    );
+    downloadBlob(rec.blob, `${safeFilename(rec.name)}.${extFor(rec.mime)}`);
+  }
+  return rec;
+}
+
+function getRecorder(): ScreenRecorder {
+  recorder ??= new ScreenRecorder({
+    onStateChange: (state) => {
+      set({ state });
+      if (ticker) clearInterval(ticker);
+      ticker = null;
+      // Tick the timer only while live, so idle tabs stay idle.
+      if (state === 'recording' || state === 'paused') {
+        ticker = setInterval(() => set({ elapsedMs: recorder?.elapsedMs ?? 0 }), 250);
+      }
+    },
+    // Also fires when the browser's own "Stop sharing" bar ends the capture.
+    onStop: (result) => {
+      const title = pendingTitle;
+      pendingTitle = undefined;
+      set({ markers: [], elapsedMs: 0, agent: null });
+      void persist(result, title).then((rec) => {
+        for (const w of stopWaiters.splice(0)) w(rec);
+      });
+    },
+    onError: (e) => toast(`Recording error: ${e.message}`, 'error'),
+  });
+  return recorder;
+}
+
+export const isRecordingSupported = (): boolean => ScreenRecorder.isSupported();
+
+async function doStart(opts: StartOptions): Promise<void> {
+  const r = getRecorder();
+  if (r.state !== 'idle') throw new RecordingError('already-recording', 'Already recording');
+  set({ state: 'starting' });
+  try {
+    await r.start({ source: opts.source, systemAudio: opts.systemAudio, mic: opts.mic });
+  } catch (e) {
+    set({ state: 'idle' });
+    throw e;
+  }
+  pendingTitle = opts.title;
+  set({ markers: [], agent: opts.agent ?? null });
+  if (r.micWasBlocked) toast('Microphone blocked. Recording without it.', 'warn');
+}
+
+/** Started by a click in the page. Cancelling the picker isn't an error worth shouting about. */
+export async function startRecording(opts: StartOptions): Promise<void> {
+  try {
+    await doStart(opts);
+  } catch (e) {
+    const name = (e as DOMException).name;
+    if (name !== 'NotAllowedError' && name !== 'AbortError' && !(e instanceof RecordingError)) {
+      toast(`Couldn't start recording: ${(e as Error).message}`, 'error');
+    }
+  }
+}
+
+/**
+ * Started by an agent. Chrome opens the picker without a click; other browsers refuse until the
+ * human interacts with the page, so we show a "Choose what to share" prompt and wait up to 60 s.
+ */
+export async function startForAgent(opts: StartOptions): Promise<void> {
+  if (!isRecordingSupported())
+    throw new RecordingError('unsupported', 'Screen recording isn’t available in this browser.');
+  try {
+    await doStart(opts);
+  } catch (e) {
+    if (e instanceof RecordingError) throw e;
+    const name = (e as DOMException).name;
+    if (name === 'NotAllowedError' || name === 'AbortError') {
+      // Chrome reports a missing user gesture as NotAllowedError too, so only treat it as a cancel when
+      // the page had user activation (the human really saw and closed the picker).
+      if (navigator.userActivation?.hasBeenActive !== false) {
+        throw new RecordingError('picker-cancelled', 'The human closed the picker.');
+      }
+    }
+    await waitForPickerClick(opts);
+  }
+}
+
+function waitForPickerClick(opts: StartOptions): Promise<void> {
+  pendingStart?.reject(new RecordingError('picker-cancelled', 'Replaced by a newer request.'));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingStart = null;
+      set({ pendingAgentStart: null });
+      reject(new RecordingError('picker-timeout', 'Nobody chose what to share within 60 seconds.'));
+    }, PICKER_WAIT_MS);
+    pendingStart = { opts, resolve, reject, timer };
+    set({ pendingAgentStart: { agent: opts.agent ?? null, source: opts.source } });
+  });
+}
+
+/** Called from the prompt's click handler, so the picker opens with a user gesture. */
+export async function confirmAgentStart(): Promise<void> {
+  const p = pendingStart;
+  if (!p) return;
+  pendingStart = null;
+  clearTimeout(p.timer);
+  set({ pendingAgentStart: null });
+  try {
+    await doStart(p.opts);
+    p.resolve();
+  } catch (e) {
+    p.reject(
+      e instanceof RecordingError
+        ? e
+        : new RecordingError('picker-cancelled', 'The human closed the picker.'),
+    );
+  }
+}
+
+export function declineAgentStart(): void {
+  const p = pendingStart;
+  if (!p) return;
+  pendingStart = null;
+  clearTimeout(p.timer);
+  set({ pendingAgentStart: null });
+  p.reject(new RecordingError('picker-cancelled', 'The human declined to record.'));
+}
+
+function requireLive(): ScreenRecorder {
+  const r = recorder;
+  if (!r || (r.state !== 'recording' && r.state !== 'paused')) {
+    throw new RecordingError('not-recording', 'Nothing is being recorded.');
+  }
+  return r;
+}
+
+export function addMarker(label?: string): Marker {
+  const r = requireLive();
+  const m = r.addMarker(label?.trim() || `Marker ${r.currentMarkers.length + 1}`);
+  set({ markers: [...r.currentMarkers] });
+  return m;
+}
+
+export function pauseRecording(): void {
+  requireLive().pause();
+  set({ elapsedMs: recorder?.elapsedMs ?? 0 });
+}
+
+export function resumeRecording(): void {
+  requireLive().resume();
+}
+
+/** Stops and resolves with the saved recording (null if nothing was captured). */
+export function stopRecording(): Promise<StoredRecording | null> {
+  const r = requireLive();
+  const saved = new Promise<StoredRecording | null>((resolve) => stopWaiters.push(resolve));
+  void r.stop().catch(() => {});
+  return saved;
+}
+
+export function elapsedMs(): number {
+  return recorder?.elapsedMs ?? 0;
+}
+
+export async function screenshot(): Promise<{ blob: Blob; width: number; height: number }> {
+  const track = requireLive().videoTrack;
+  if (!track || track.readyState !== 'live')
+    throw new RecordingError('not-recording', 'The capture has ended.');
+  return captureFrame(track);
+}
+
+export function getRecordingSnapshot(): RecordingSnapshot {
+  return snap;
+}
+
+export function useRecording(): RecordingSnapshot {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => snap,
+    () => SERVER,
+  );
+}

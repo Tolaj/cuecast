@@ -78,6 +78,11 @@ export class ScreenRecorder {
     return this.micBlocked;
   }
 
+  /** The live capture track, for screenshots. Null when not recording. */
+  get videoTrack(): MediaStreamTrack | null {
+    return this.streams[0]?.getVideoTracks()[0] ?? null;
+  }
+
   /**
    * Prompts for a surface and starts recording.
    * Rejects with a DOMException named NotAllowedError / AbortError when the user cancels the picker.

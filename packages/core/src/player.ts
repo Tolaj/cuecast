@@ -105,3 +105,38 @@ export async function thumbnailDataUrl(source: Blob, maxBytes = 40 * 1024): Prom
     bitmap.close();
   }
 }
+
+/** Grabs the current frame of a live video track as a PNG. */
+export async function captureFrame(
+  track: MediaStreamTrack,
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = new MediaStream([track]);
+  try {
+    await video.play();
+    if (!video.videoWidth)
+      await new Promise((r) => video.addEventListener('resize', r, { once: true }));
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d')?.drawImage(video, 0, 0);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+    if (!blob) throw new Error('Could not encode screenshot');
+    return { blob, width: canvas.width, height: canvas.height };
+  } finally {
+    video.pause();
+    video.srcObject = null;
+  }
+}
+
+/** Base64 of a blob slice without blowing the call stack on large inputs. */
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}

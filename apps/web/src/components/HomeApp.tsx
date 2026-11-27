@@ -5,12 +5,13 @@ import { useRecorder } from '@/lib/use-recorder';
 import { AppShell } from './AppShell';
 import { Library } from './Library';
 import { RecorderPanel } from './RecorderPanel';
+import { AgentBanner } from './AgentPrompts';
 import { HowLinksWork, StorageCard } from './SidePanels';
 
 export function HomeApp() {
   const recorder = useRecorder();
   const topRef = useRef<HTMLDivElement>(null);
-  const live = recorder.state !== 'idle';
+  const live = recorder.state !== 'idle' && recorder.state !== 'starting';
 
   useEffect(() => {
     document.title = live
@@ -22,7 +23,10 @@ export function HomeApp() {
     <AppShell recording={live}>
       <main className="mx-auto max-w-[1120px] px-6 pb-28 pt-10" ref={topRef}>
         {live ? (
-          <RecorderPanel recorder={recorder} />
+          <>
+            {recorder.agent && <AgentBanner agent={recorder.agent} />}
+            <RecorderPanel recorder={recorder} />
+          </>
         ) : (
           <section className="grid gap-6 lg:grid-cols-[1fr_320px]">
             <RecorderPanel recorder={recorder} />

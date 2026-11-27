@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { deleteAccount, signOut, useSession } from '@/lib/session';
 import { toast } from '@/lib/toast';
+import { AgentsSettings } from './AgentsSettings';
 import { AppShell } from './AppShell';
 import { SignInDialog } from './SignInDialog';
 
@@ -15,7 +16,7 @@ export function Settings() {
       <main className="mx-auto max-w-[760px] space-y-6 px-6 pb-28 pt-10">
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <AccountSection />
-        <AgentsSection />
+        <AgentsSettings />
         <StorageSection />
         <DangerSection />
       </main>
@@ -64,27 +65,6 @@ function AccountSection() {
         </div>
       )}
       {signingIn && <SignInDialog onClose={() => setSigningIn(false)} />}
-    </Card>
-  );
-}
-
-/** Phase 3 adds pairing; the install command is already stable. */
-function AgentsSection() {
-  const cmd = 'claude mcp add cuecast -- npx -y cuecast-mcp';
-  return (
-    <Card className="p-6">
-      <h2 className="text-base font-semibold">AI agents (MCP)</h2>
-      <p className="mt-1 text-sm text-muted">
-        Let an AI agent start recordings, add markers and export files through a bridge on your
-        computer. Video never leaves your device.
-      </p>
-      <div className="mt-4 flex items-center gap-3 rounded-ctl bg-stone-900 px-4 py-3 font-mono text-sm text-stone-100">
-        <span className="select-none text-stone-500">$</span>
-        <code className="flex-1 overflow-x-auto">{cmd}</code>
-      </div>
-      <p className="mt-3 text-xs text-muted">
-        Pairing this browser with the agent bridge arrives in the next update.
-      </p>
     </Card>
   );
 }

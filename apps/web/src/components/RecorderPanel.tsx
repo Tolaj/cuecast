@@ -28,7 +28,7 @@ const SOURCES: {
 ];
 
 export function RecorderPanel({ recorder }: { recorder: RecorderApi }) {
-  const live = recorder.state !== 'idle';
+  const live = recorder.state !== 'idle' && recorder.state !== 'starting';
   return live ? <LivePanel recorder={recorder} /> : <IdlePanel recorder={recorder} />;
 }
 
