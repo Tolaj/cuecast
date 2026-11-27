@@ -12,8 +12,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
-    "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format": "prettier --write \"apps/**\" \"packages/**\" \"e2e/**\" \".github/**\" \"*.{json,mjs,ts,yml,yaml,md}\" --ignore-unknown",
+    "format:check": "prettier --check \"apps/**\" \"packages/**\" \"e2e/**\" \".github/**\" \"*.{json,mjs,ts,yml,yaml,md}\" --ignore-unknown"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
