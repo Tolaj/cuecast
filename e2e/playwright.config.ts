@@ -33,11 +33,20 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: CI ? 'pnpm --filter @cuecast/api start' : 'pnpm --filter @cuecast/api dev',
+      // From source, not the production bundle: the bundle has the test-only login compiled out.
+      command: CI ? 'pnpm --filter @cuecast/api start:test' : 'pnpm --filter @cuecast/api dev',
       url: 'http://localhost:4000/health',
       reuseExistingServer: !CI,
       cwd: '..',
-      env: { WEB_ORIGINS: WEB, JOIN_RATE_PER_MINUTE: '1000' },
+      env: {
+        WEB_ORIGIN: WEB,
+        JOIN_RATE_PER_MINUTE: '1000',
+        MONGODB_URL: process.env.MONGODB_URL ?? 'mongodb://localhost:27017',
+        MONGODB_DB: 'cuecast-e2e',
+        JWT_SECRET: process.env.JWT_SECRET ?? 'e2e-only-secret-e2e-only-secret-e2e-only',
+        COOKIE_PATH_PREFIX: '/api',
+        AUTH_TEST_LOGIN: '1',
+      },
     },
     {
       command: CI ? 'pnpm --filter @cuecast/web start' : 'pnpm --filter @cuecast/web dev',
@@ -45,7 +54,11 @@ export default defineConfig({
       reuseExistingServer: !CI,
       cwd: '..',
       timeout: 180_000,
-      env: { NEXT_PUBLIC_E2E: '1' },
+      env: {
+        NEXT_PUBLIC_E2E: '1',
+        NEXT_PUBLIC_TEST_LOGIN: '1',
+        API_ORIGIN: 'http://localhost:4000',
+      },
     },
   ],
 });
