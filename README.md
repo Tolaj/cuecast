@@ -15,11 +15,55 @@ pnpm dev          # API + signaling on :4000, web app on :3000
 Open http://localhost:3000 in Chrome or Edge, record something, click **Share**, and open the link in
 another browser.
 
+## Use it from an AI agent (MCP)
+
+`cuecast-mcp` lets an agent start and stop recordings, add markers before each step, take screenshots and
+export videos to disk. Video never leaves your computer.
+
+Claude Code:
+
+```bash
+claude mcp add cuecast -- npx -y cuecast-mcp
+```
+
+Claude Desktop (`claude_desktop_config.json`) or Cursor (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "cuecast": { "command": "npx", "args": ["-y", "cuecast-mcp"] }
+  }
+}
+```
+
+Then pair the browser once: ask the agent to run `cuecast_status` (or run `npx cuecast-mcp pair`), and
+paste the code into Cuecast under Settings > AI agents.
+
+The MCP server runs a bridge on `127.0.0.1:47800` that only accepts the Cuecast web app and extension,
+and only with the pairing code stored in `~/.cuecast/config.json`. Options: `CUECAST_BRIDGE_PORT`,
+`CUECAST_ALLOWED_ORIGINS`, `CUECAST_WEB_URL`, `CUECAST_HOME`.
+
+| Tool                        | What it does                                               |
+| --------------------------- | ---------------------------------------------------------- |
+| `cuecast_status`            | Connected? Recording? Signed in? Shows the pairing code    |
+| `cuecast_start_recording`   | Record a tab, window or screen, with audio and mic options |
+| `cuecast_add_marker`        | Label the current moment; markers become chapters          |
+| `cuecast_pause` / `_resume` | Pause and resume                                           |
+| `cuecast_stop_recording`    | Save it; returns id, duration, size and markers            |
+| `cuecast_list_recordings`   | Recordings in the connected browser                        |
+| `cuecast_get_recording`     | One recording's metadata and markers                       |
+| `cuecast_export_recording`  | Write the video to disk (default `~/Movies/Cuecast`)       |
+| `cuecast_take_screenshot`   | PNG of what is being recorded                              |
+| `cuecast_create_share_link` | Link for viewers (needs sign-in)                           |
+| `cuecast_rename_recording`  | Rename                                                     |
+| `cuecast_delete_recording`  | Delete permanently                                         |
+
 ## Repository
 
 | Path                | What it is                                                                |
 | ------------------- | ------------------------------------------------------------------------- |
 | `apps/web`          | Next.js app: recorder, local library, viewer page `/v/[slug]`             |
+| `apps/mcp`          | `cuecast-mcp`: stdio MCP server and localhost bridge                      |
 | `apps/api`          | Fastify service: REST API and WebSocket signaling. Never sees video       |
 | `packages/core`     | Browser engine: recorder, IndexedDB store, P2P transfer with backpressure |
 | `packages/protocol` | zod schemas for every signaling, transfer and API message                 |

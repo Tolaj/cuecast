@@ -12,7 +12,9 @@ export const BRIDGE_DEFAULT_PORT = 47800;
 export const BRIDGE_EXPORT_CHUNK = 1024 * 1024;
 export const BRIDGE_MAX_PAYLOAD = 4 * 1024 * 1024;
 
-export const pairingTokenSchema = z.string().regex(/^cc_pair_[A-Za-z0-9_-]{32,64}$/, 'invalid pairing code');
+export const pairingTokenSchema = z
+  .string()
+  .regex(/^cc_pair_[A-Za-z0-9_-]{32,64}$/, 'invalid pairing code');
 
 export const captureSourceSchema = z.enum(['tab', 'window', 'screen']);
 
@@ -62,16 +64,31 @@ export const bridgeMethods = {
     params: z.object({ label: z.string().trim().min(1).max(200) }),
     result: z.object({ atMs: z.number(), label: z.string(), count: z.number() }),
   },
-  pause: { params: z.object({}), result: z.object({ state: recordingStateSchema, elapsedMs: z.number() }) },
-  resume: { params: z.object({}), result: z.object({ state: recordingStateSchema, elapsedMs: z.number() }) },
+  pause: {
+    params: z.object({}),
+    result: z.object({ state: recordingStateSchema, elapsedMs: z.number() }),
+  },
+  resume: {
+    params: z.object({}),
+    result: z.object({ state: recordingStateSchema, elapsedMs: z.number() }),
+  },
   stop: { params: z.object({}), result: recordingSummarySchema },
   list: { params: z.object({}), result: z.object({ recordings: z.array(recordingSummarySchema) }) },
-  get: { params: z.object({ recordingId: z.string().min(1).max(64) }), result: recordingSummarySchema },
-  rename: {
-    params: z.object({ recordingId: z.string().min(1).max(64), title: z.string().trim().min(1).max(200) }),
+  get: {
+    params: z.object({ recordingId: z.string().min(1).max(64) }),
     result: recordingSummarySchema,
   },
-  delete: { params: z.object({ recordingId: z.string().min(1).max(64) }), result: z.object({ deleted: z.boolean() }) },
+  rename: {
+    params: z.object({
+      recordingId: z.string().min(1).max(64),
+      title: z.string().trim().min(1).max(200),
+    }),
+    result: recordingSummarySchema,
+  },
+  delete: {
+    params: z.object({ recordingId: z.string().min(1).max(64) }),
+    result: z.object({ deleted: z.boolean() }),
+  },
   /** Pull one chunk of a recording's bytes. */
   read: {
     params: z.object({
@@ -79,7 +96,13 @@ export const bridgeMethods = {
       offset: z.number().int().nonnegative(),
       length: z.number().int().positive().max(BRIDGE_EXPORT_CHUNK),
     }),
-    result: z.object({ data: z.string(), eof: z.boolean(), size: z.number(), mime: z.string(), title: z.string() }),
+    result: z.object({
+      data: z.string(),
+      eof: z.boolean(),
+      size: z.number(),
+      mime: z.string(),
+      title: z.string(),
+    }),
   },
   screenshot: {
     params: z.object({}),
@@ -94,7 +117,9 @@ export const bridgeMethods = {
 export type BridgeMethod = keyof typeof bridgeMethods;
 export type BridgeParams<M extends BridgeMethod> = z.input<(typeof bridgeMethods)[M]['params']>;
 export type BridgeResult<M extends BridgeMethod> = z.infer<(typeof bridgeMethods)[M]['result']>;
-export const bridgeMethodSchema = z.enum(Object.keys(bridgeMethods) as [BridgeMethod, ...BridgeMethod[]]);
+export const bridgeMethodSchema = z.enum(
+  Object.keys(bridgeMethods) as [BridgeMethod, ...BridgeMethod[]],
+);
 
 /** Errors a client can return; the MCP server turns them into guidance for the agent. */
 export const bridgeErrorCode = z.enum([
@@ -130,7 +155,10 @@ export const bridgeResponseSchema = z.object({
 });
 export type BridgeResponse = z.infer<typeof bridgeResponseSchema>;
 
-export const bridgeClientMessageSchema = z.discriminatedUnion('type', [bridgeHelloSchema, bridgeResponseSchema]);
+export const bridgeClientMessageSchema = z.discriminatedUnion('type', [
+  bridgeHelloSchema,
+  bridgeResponseSchema,
+]);
 export type BridgeClientMessage = z.infer<typeof bridgeClientMessageSchema>;
 
 export const bridgeRequestSchema = z.object({
