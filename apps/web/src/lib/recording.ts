@@ -94,6 +94,7 @@ async function persist(
     createdAt,
     durationMs: result.durationMs,
     mime: result.mime,
+    codecMime: result.codecMime,
     size: result.blob.size,
     markers: result.markers,
     blob: result.blob,

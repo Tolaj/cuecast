@@ -103,6 +103,9 @@ async function reconcile(): Promise<void> {
       return {
         blob: r.blob,
         meta: {
+          // Same recording, same bytes: lets a viewer resume a dropped download safely.
+          fingerprint: `${r.id}:${r.size}:${r.createdAt}`,
+          ...(r.codecMime ? { codecMime: r.codecMime } : {}),
           name: link.title,
           mime: r.mime,
           durationMs: r.durationMs,

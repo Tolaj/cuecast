@@ -77,6 +77,7 @@ function randomBlob(size: number, type = 'video/webm'): Blob {
 }
 
 const META = {
+  fingerprint: 'rec-1:size:1',
   name: 'Demo',
   mime: 'video/webm',
   durationMs: 1234,
@@ -146,6 +147,69 @@ describe('sendFile + FileReceiver', () => {
     const dc = new SimChannel(Infinity);
     await sendFile(dc, randomBlob(2.5 * 1024 * 1024), META, { onProgress: progress });
     expect(progress).toHaveBeenLastCalledWith(2.5 * 1024 * 1024);
+  });
+});
+
+describe('resume', () => {
+  it('continues a dropped transfer from where the viewer stopped', async () => {
+    const blob = randomBlob(2 * 1024 * 1024 + 99);
+    let done: ReceivedFile | null = null;
+    const chunks: ArrayBuffer[] = [];
+    const r = new FileReceiver({ onDone: (f) => (done = f), onChunk: (c) => chunks.push(c) });
+
+    // First channel: deliver ~1/3 of the file, then it drops.
+    const first = new SimChannel(Infinity, (m) => r.handle(m));
+    const cut = 700_000;
+    await new Promise<void>((resolve) => {
+      const orig = first.send.bind(first);
+      first.send = (d) => {
+        orig(d);
+        if (r.bytesReceived >= cut && first.readyState === 'open') {
+          first.close();
+          resolve();
+        }
+      };
+      void sendFile(first, blob, META).catch(() => resolve());
+    });
+    const had = r.bytesReceived;
+    expect(had).toBeGreaterThan(0);
+    expect(had).toBeLessThan(blob.size);
+
+    // Second channel: the viewer asks to resume, the sender honours the matching fingerprint.
+    const req = r.resumeRequest();
+    expect(req).toEqual({ type: 'request', resumeFrom: had, fingerprint: META.fingerprint });
+    const second = new SimChannel(Infinity, (m) => r.handle(m));
+    const sent = await sendFile(second, blob, META, { offset: req.resumeFrom });
+
+    expect(sent).toBe(blob.size - had);
+    expect(r.resumedFrom).toBe(had);
+    const file = done as unknown as ReceivedFile;
+    expect(file.complete).toBe(true);
+    expect(await bytesOf(file.blob)).toEqual(await bytesOf(blob));
+    // Progressive consumers saw every byte exactly once.
+    expect(chunks.reduce((n, c) => n + c.byteLength, 0)).toBe(blob.size);
+  });
+
+  it('starts over when the sender has a different file', async () => {
+    let done: ReceivedFile | null = null;
+    const r = new FileReceiver({ onDone: (f) => (done = f) });
+    r.handle(JSON.stringify({ type: 'meta', ...META, size: 10, offset: 0 }));
+    r.handle(new Uint8Array(4).buffer);
+    // The sender ignored our resume request (new recording) and starts at 0.
+    r.handle(JSON.stringify({ type: 'meta', ...META, fingerprint: 'other', size: 3, offset: 0 }));
+    r.handle(new Uint8Array(3).buffer);
+    r.handle(JSON.stringify({ type: 'done' }));
+    expect((done as unknown as ReceivedFile).blob.size).toBe(3);
+    expect(r.resumedFrom).toBe(0);
+  });
+
+  it('rejects a resume at an offset it does not hold', () => {
+    const onError = vi.fn();
+    const r = new FileReceiver({ onError });
+    r.handle(JSON.stringify({ type: 'meta', ...META, size: 10, offset: 0 }));
+    r.handle(new Uint8Array(4).buffer);
+    r.handle(JSON.stringify({ type: 'meta', ...META, size: 10, offset: 6 }));
+    expect(onError).toHaveBeenCalledOnce();
   });
 });
 

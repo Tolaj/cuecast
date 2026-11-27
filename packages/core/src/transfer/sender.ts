@@ -22,6 +22,8 @@ export interface SendOptions {
   highWater?: number;
   lowWater?: number;
   onProgress?: (sentBytes: number) => void;
+  /** Start from this byte (resume). Clamped to the file size. */
+  offset?: number;
 }
 
 export class ChannelClosedError extends Error {
@@ -51,14 +53,14 @@ function waitForDrain(dc: SendChannel): Promise<void> {
 }
 
 /**
- * Sends `meta`, then the blob as binary chunks, then `done`.
+ * Sends `meta`, then the blob (from `opts.offset`) as binary chunks, then `done`. Returns bytes sent.
  * Reads the blob 1 MB at a time and pauses when the channel buffer passes the high-water mark,
  * so a multi-GB file never sits in memory or overflows the SCTP send buffer.
  */
 export async function sendFile(
   dc: SendChannel,
   blob: Blob,
-  meta: Omit<TransferMeta, 'type' | 'size'>,
+  meta: Omit<TransferMeta, 'type' | 'size' | 'offset'>,
   opts: SendOptions = {},
 ): Promise<number> {
   const chunkSize = opts.chunkSize ?? TRANSFER_CHUNK;
@@ -66,11 +68,12 @@ export async function sendFile(
   const highWater = opts.highWater ?? TRANSFER_HIGH_WATER;
   dc.bufferedAmountLowThreshold = opts.lowWater ?? TRANSFER_LOW_WATER;
 
-  const header: TransferMeta = { type: 'meta', ...meta, size: blob.size };
+  const start = Math.min(Math.max(0, opts.offset ?? 0), blob.size);
+  const header: TransferMeta = { type: 'meta', ...meta, size: blob.size, offset: start };
   dc.send(JSON.stringify(header));
 
   let sent = 0;
-  for (let offset = 0; offset < blob.size; offset += readSize) {
+  for (let offset = start; offset < blob.size; offset += readSize) {
     const buf = await blob.slice(offset, offset + readSize).arrayBuffer();
     for (let i = 0; i < buf.byteLength; i += chunkSize) {
       if (dc.readyState !== 'open') throw new ChannelClosedError();

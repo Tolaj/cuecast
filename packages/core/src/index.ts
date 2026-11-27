@@ -8,3 +8,4 @@ export * from './transfer/peer';
 export * from './transfer/receiver';
 export * from './transfer/sender';
 export * from './transfer/viewer';
+export * from './progressive';

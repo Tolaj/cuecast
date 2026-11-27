@@ -8,6 +8,8 @@ export interface StoredRecording {
   createdAt: number;
   durationMs: number;
   mime: string;
+  /** Full type with codecs when known (recordings before Phase 4 don't have it). */
+  codecMime?: string;
   size: number;
   markers: Marker[];
   blob: Blob;

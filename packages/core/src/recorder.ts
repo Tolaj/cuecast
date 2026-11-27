@@ -15,6 +15,8 @@ export interface StartOptions {
 export interface RecordingResult {
   blob: Blob;
   mime: string;
+  /** Full type with codecs, for progressive playback (MSE). */
+  codecMime: string;
   durationMs: number;
   markers: Marker[];
   /** True when the mic was requested but the user blocked it. */
@@ -204,10 +206,12 @@ export class ScreenRecorder {
 
   private finish(requestedMime: string): void {
     const durationMs = Math.round(this.elapsedBeforePause);
-    const mime = baseMime(this.recorder?.mimeType || requestedMime);
+    const codecMime = this.recorder?.mimeType || requestedMime;
+    const mime = baseMime(codecMime);
     const result: RecordingResult = {
       blob: new Blob(this.chunks, { type: mime }),
       mime,
+      codecMime,
       durationMs,
       markers: [...this.markers],
       micBlocked: this.micBlocked,

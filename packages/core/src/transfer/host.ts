@@ -4,14 +4,16 @@ import {
   type ClientMessage,
   type HostRefusal,
   type ServerMessage,
+  transferRequestSchema,
   type TransferMeta,
+  type TransferRequest,
 } from '@cuecast/protocol';
 import { createPeer, type Peer } from './peer';
 import { sendFile } from './sender';
 
 export interface ShareableFile {
   blob: Blob;
-  meta: Omit<TransferMeta, 'type' | 'size'>;
+  meta: Omit<TransferMeta, 'type' | 'size' | 'offset'>;
 }
 
 export interface ShareStatus {
@@ -56,6 +58,30 @@ interface ViewerPeer extends Peer {
 }
 
 const MAX_BACKOFF_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 5000;
+
+/** Waits for the viewer's `request`. Older or silent viewers get a fresh transfer from byte 0. */
+function waitForRequest(dc: RTCDataChannel): Promise<TransferRequest> {
+  return new Promise((resolve) => {
+    const fallback: TransferRequest = { type: 'request', resumeFrom: 0 };
+    const timer = setTimeout(() => done(fallback), REQUEST_TIMEOUT_MS);
+    const done = (r: TransferRequest) => {
+      clearTimeout(timer);
+      dc.removeEventListener('message', onMessage);
+      resolve(r);
+    };
+    const onMessage = (e: MessageEvent) => {
+      if (typeof e.data !== 'string') return;
+      try {
+        const parsed = transferRequestSchema.safeParse(JSON.parse(e.data));
+        done(parsed.success ? parsed.data : fallback);
+      } catch {
+        done(fallback);
+      }
+    };
+    dc.addEventListener('message', onMessage);
+  });
+}
 
 /**
  * Keeps one WebSocket to the signaling server and serves any number of links over it.
@@ -227,19 +253,26 @@ export class ShareHost {
     const dc = peer.pc.createDataChannel(DATA_CHANNEL_LABEL, { ordered: true });
     dc.binaryType = 'arraybuffer';
     dc.onopen = async () => {
+      // The viewer speaks first, saying how much it already has.
+      const request = await waitForRequest(dc);
       const file = await entry.load();
       if (!file) {
         dc.close();
         return;
       }
+      const offset =
+        request.fingerprint && request.fingerprint === file.meta.fingerprint
+          ? request.resumeFrom
+          : 0;
       entry.sending++;
       this.emit(entry);
       try {
-        const bytes = await sendFile(dc, file.blob, file.meta);
+        await sendFile(dc, file.blob, file.meta, { offset });
         entry.delivered++;
-        this.send({ type: 'delivered', slug, viewerId, bytes });
+        // One view per completed delivery, however many reconnects it took.
+        this.send({ type: 'delivered', slug, viewerId, bytes: file.blob.size });
       } catch {
-        // The viewer left or the connection dropped. They'll retry from the start.
+        // The viewer left or the connection dropped. It resumes from where it stopped next time.
       } finally {
         entry.sending--;
         this.emit(entry);

@@ -28,6 +28,9 @@ export interface ViewerOptions {
   onState: (state: ViewerState) => void;
   retryMs?: number;
   WebSocketImpl?: typeof WebSocket;
+  /** Progressive playback hooks. `resumed` means chunks continue a file we already started. */
+  onMeta?: (meta: TransferMeta, resumed: boolean) => void;
+  onChunk?: (chunk: ArrayBuffer) => void;
 }
 
 /** Joins a link, waits for the sender if needed, and receives the file. */
@@ -43,10 +46,12 @@ export class ViewerClient {
 
   constructor(private readonly opts: ViewerOptions) {
     this.receiver = new FileReceiver({
-      onMeta: (meta) => {
+      onMeta: (meta, resumed) => {
         this.meta = meta;
-        this.opts.onState({ kind: 'receiving', meta, received: 0 });
+        this.opts.onMeta?.(meta, resumed);
+        this.opts.onState({ kind: 'receiving', meta, received: this.receiver.bytesReceived });
       },
+      onChunk: (chunk) => this.opts.onChunk?.(chunk),
       onProgress: (received, total) => {
         // Throttle UI updates; a 1 GB file is ~16k chunks.
         const now = Date.now();
@@ -61,6 +66,11 @@ export class ViewerClient {
         this.opts.onState({ kind: 'ready', file });
       },
     });
+  }
+
+  /** Bytes the last transfer skipped because we already had them. */
+  get resumedFrom(): number {
+    return this.receiver.resumedFrom;
   }
 
   private get retryMs(): number {
@@ -82,7 +92,7 @@ export class ViewerClient {
     if (this.stopped) return;
     this.clearRetry();
     this.teardown();
-    this.receiver.reset();
+    // Keep what we've received: the sender resumes from there if it's the same file.
     this.opts.onState({ kind: 'connecting' });
 
     const gen = ++this.generation;
@@ -125,6 +135,10 @@ export class ViewerClient {
           const dc = e.channel;
           dc.binaryType = 'arraybuffer';
           dc.onmessage = (m) => this.receiver.handle(m.data as string | ArrayBuffer);
+          // The viewer speaks first: how many bytes it already has (0 for a fresh download).
+          const ask = () => dc.send(JSON.stringify(this.receiver.resumeRequest()));
+          if (dc.readyState === 'open') ask();
+          else dc.onopen = ask;
         };
         peer.pc.onconnectionstatechange = () => {
           if (peer.pc.connectionState === 'failed' && !this.receiver.isFinished) {

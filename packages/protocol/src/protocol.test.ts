@@ -94,8 +94,13 @@ describe('transfer control', () => {
       mime: 'video/webm',
       durationMs: 1000,
       createdAt: 1,
+      fingerprint: 'r1:100:1',
     });
-    expect(meta).toMatchObject({ markers: [], allowDownload: true });
+    expect(meta).toMatchObject({ markers: [], allowDownload: true, offset: 0 });
+    expect(transferControlSchema.parse({ type: 'request' })).toEqual({
+      type: 'request',
+      resumeFrom: 0,
+    });
   });
 });
 
