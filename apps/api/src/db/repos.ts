@@ -106,50 +106,59 @@ export interface NewLink {
  * Re-sharing the same recording from the same device returns its existing active link,
  * refreshed with the latest metadata, instead of minting a new URL.
  */
+export const activeKeyFor = (l: Pick<NewLink, 'ownerId' | 'senderDeviceId' | 'localRecordingId'>) =>
+  `${l.ownerId.toHexString()}:${l.senderDeviceId}:${l.localRecordingId}`;
+
+const isDuplicate = (e: unknown, field: string) =>
+  (e as { code?: number }).code === 11000 &&
+  Object.keys((e as { keyPattern?: object }).keyPattern ?? {}).includes(field);
+
+/**
+ * Re-sharing the same recording from the same device returns its existing active link,
+ * refreshed with the latest metadata, instead of minting a new URL. Safe under concurrency: the
+ * unique `activeKey` index means two simultaneous shares end up with the same link.
+ */
 export async function createOrReuseLink(
   m: Models,
   input: NewLink,
   now = new Date(),
 ): Promise<{ link: ShareLinkDoc; created: boolean }> {
-  const existing = await m.shareLinks
-    .findOne({
-      ownerId: input.ownerId,
-      senderDeviceId: input.senderDeviceId,
-      localRecordingId: input.localRecordingId,
-      revokedAt: { $exists: false },
-      $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }],
-    })
-    .sort({ createdAt: -1 })
-    .lean<ShareLinkDoc>();
+  const activeKey = activeKeyFor(input);
 
-  if (existing) {
-    // Keep the owner's expiry and download choice; refresh what describes the recording.
-    const { title, durationMs, sizeBytes, mime, thumbnail, keepSharing } = input;
-    const updated = await m.shareLinks
-      .findByIdAndUpdate(
-        existing._id,
-        {
-          $set: {
-            title,
-            durationMs,
-            sizeBytes,
-            mime,
-            keepSharing,
-            updatedAt: now,
-            ...(thumbnail ? { thumbnail } : {}),
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const existing = await m.shareLinks.findOne({ activeKey }).lean<ShareLinkDoc>();
+    if (existing && linkStatus(existing, now) !== 'active') {
+      // Expired since it was created: retire it so a fresh link can take its place.
+      await m.shareLinks.updateOne({ _id: existing._id, activeKey }, { $unset: { activeKey: '' } });
+      continue;
+    }
+    if (existing) {
+      // Keep the owner's expiry and download choice; refresh what describes the recording.
+      const { title, durationMs, sizeBytes, mime, thumbnail, keepSharing } = input;
+      const updated = await m.shareLinks
+        .findByIdAndUpdate(
+          existing._id,
+          {
+            $set: {
+              title,
+              durationMs,
+              sizeBytes,
+              mime,
+              keepSharing,
+              updatedAt: now,
+              ...(thumbnail ? { thumbnail } : {}),
+            },
           },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean<ShareLinkDoc>();
-    return { link: updated ?? existing, created: false };
-  }
+          { returnDocument: 'after' },
+        )
+        .lean<ShareLinkDoc>();
+      return { link: updated ?? existing, created: false };
+    }
 
-  // Slugs carry ~95 bits of entropy, so a collision is astronomically unlikely; retry anyway.
-  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const doc = await m.shareLinks.create({
         ...stripUndefined(input),
+        activeKey,
         slug: newSlug(),
         viewCount: 0,
         createdAt: now,
@@ -157,10 +166,12 @@ export async function createOrReuseLink(
       });
       return { link: doc.toObject(), created: true };
     } catch (e) {
-      if ((e as { code?: number }).code !== 11000) throw e;
+      // Another request created the active link first: loop round and reuse it.
+      // A slug collision (~95 bits of entropy) is astronomically unlikely; it just retries too.
+      if (!isDuplicate(e, 'activeKey') && !isDuplicate(e, 'slug')) throw e;
     }
   }
-  throw new Error('could not allocate a unique slug');
+  throw new Error('could not create or reuse a link');
 }
 
 export function findLinkBySlug(m: Models, slug: string): Promise<ShareLinkDoc | null> {
@@ -208,7 +219,7 @@ export function revokeLink(
   return m.shareLinks
     .findOneAndUpdate(
       { ownerId, slug },
-      { $set: { revokedAt: now, keepSharing: false, updatedAt: now } },
+      { $set: { revokedAt: now, keepSharing: false, updatedAt: now }, $unset: { activeKey: '' } },
       { returnDocument: 'after' },
     )
     .lean<ShareLinkDoc>();

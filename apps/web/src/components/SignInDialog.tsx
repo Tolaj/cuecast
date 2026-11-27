@@ -1,0 +1,175 @@
+'use client';
+
+import { Button, CheckIcon } from '@cuecast/ui';
+import { useEffect, useRef, useState } from 'react';
+import { signInForTesting, signInWithGoogle } from '@/lib/session';
+import { Modal } from './Modal';
+
+const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? '';
+const TEST_LOGIN = process.env.NEXT_PUBLIC_TEST_LOGIN === '1';
+
+interface GoogleId {
+  initialize(cfg: {
+    client_id: string;
+    callback: (r: { credential: string }) => void;
+    ux_mode?: string;
+  }): void;
+  renderButton(el: HTMLElement, opts: Record<string, string | number>): void;
+}
+declare global {
+  interface Window {
+    google?: { accounts: { id: GoogleId } };
+  }
+}
+
+let gisLoading: Promise<void> | null = null;
+
+/** Loads Google Identity Services on demand. It's the only third-party script Cuecast uses. */
+function loadGis(): Promise<void> {
+  gisLoading ??= new Promise((resolve, reject) => {
+    if (window.google?.accounts?.id) return resolve();
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => {
+      gisLoading = null;
+      reject(new Error('Could not load Google sign-in'));
+    };
+    document.head.append(s);
+  });
+  return gisLoading;
+}
+
+export function SignInDialog({
+  onClose,
+  onSignedIn,
+}: {
+  onClose: () => void;
+  onSignedIn?: () => void;
+}) {
+  const buttonRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID) return;
+    let cancelled = false;
+    loadGis()
+      .then(() => {
+        const gid = window.google?.accounts.id;
+        if (cancelled || !gid || !buttonRef.current) return;
+        gid.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: async ({ credential }) => {
+            setBusy(true);
+            try {
+              await signInWithGoogle(credential);
+              onSignedIn?.();
+              onClose();
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          },
+        });
+        gid.renderButton(buttonRef.current, {
+          theme: 'outline',
+          size: 'large',
+          text: 'continue_with',
+          shape: 'rectangular',
+          width: 356,
+        });
+      })
+      .catch((e: Error) => setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [onClose, onSignedIn]);
+
+  return (
+    <Modal onClose={onClose} labelledBy="signin-title" className="w-[420px]">
+      <div className="p-7">
+        <h2 id="signin-title" className="text-lg font-semibold tracking-tight">
+          Sign in to share
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Signing in lets us keep your links stable, list them in your dashboard and let you revoke
+          them. Your video still stays on this device.
+        </p>
+        <ul className="mt-5 space-y-2 text-sm">
+          {[
+            'We store the title, length and a small thumbnail',
+            'Never the video itself',
+            "Viewers don't need an account",
+          ].map((t) => (
+            <li key={t} className="flex gap-2">
+              <CheckIcon className="mt-0.5 shrink-0 text-ok" />
+              {t}
+            </li>
+          ))}
+        </ul>
+
+        <div className="mt-7 flex min-h-11 justify-center" aria-busy={busy}>
+          {GOOGLE_CLIENT_ID ? (
+            <div ref={buttonRef} />
+          ) : (
+            !TEST_LOGIN && (
+              <p className="text-sm text-muted">
+                Google sign-in isn&apos;t configured on this server.
+              </p>
+            )
+          )}
+        </div>
+
+        {TEST_LOGIN && <TestLogin onDone={() => (onSignedIn?.(), onClose())} onError={setError} />}
+
+        {error && (
+          <p role="alert" className="mt-4 text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <Button variant="ghost" className="mt-3 w-full" onClick={onClose}>
+          Not now
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Dev and e2e builds only. Compiled out unless NEXT_PUBLIC_TEST_LOGIN=1. */
+function TestLogin({ onDone, onError }: { onDone: () => void; onError: (m: string) => void }) {
+  const [email, setEmail] = useState('dev@example.com');
+  return (
+    <form
+      className="mt-4 rounded-ctl border border-dashed border-line p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          await signInForTesting(email);
+          onDone();
+        } catch (err) {
+          onError((err as Error).message);
+        }
+      }}
+    >
+      <label htmlFor="test-email" className="text-xs font-medium text-muted">
+        Test sign-in (dev only)
+      </label>
+      <div className="mt-1.5 flex gap-2">
+        <input
+          id="test-email"
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm"
+        />
+        <Button type="submit" variant="ink" size="sm">
+          Sign in
+        </Button>
+      </div>
+    </form>
+  );
+}

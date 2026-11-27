@@ -2,7 +2,7 @@
 
 import type { StoredRecording } from '@cuecast/core';
 import { refreshLibrary, store } from './library';
-import { sharingTestHooks, startSharing } from './sharing';
+import { senderTestHooks, shareRecording } from './sender';
 
 export async function sha256Hex(blob: Blob): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
@@ -38,14 +38,17 @@ export function installTestHooks(): void {
       await refreshLibrary();
       return { id: rec.id, sha256: await sha256Hex(blob) };
     },
-    async list() {
-      return (await store.list()).map(({ blob: _b, thumb: _t, ...meta }) => meta);
-    },
     async digest(id: string) {
       const r = await store.get(id);
       return r ? sha256Hex(r.blob) : null;
     },
-    share: startSharing,
-    sharing: sharingTestHooks.getSnapshot,
+    /** Creates the link and resolves with its slug. */
+    async share(id: string) {
+      return (await shareRecording(id)).slug;
+    },
+    /** True once this tab hosts the slug. */
+    hosted(slug: string) {
+      return !!senderTestHooks.snapshot().statuses[slug]?.hosted;
+    },
   };
 }

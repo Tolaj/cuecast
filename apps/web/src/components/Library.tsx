@@ -8,18 +8,24 @@ import {
   safeFilename,
   type StoredRecording,
 } from '@cuecast/core';
-import { Button, Card, MarkerIcon, SearchIcon, StatusDot, cx } from '@cuecast/ui';
+import { Button, Card, Chip, MarkerIcon, SearchIcon, cx } from '@cuecast/ui';
 import { useEffect, useMemo, useState } from 'react';
-import { linkFor } from '@/lib/config';
 import { deleteRecording, updateRecording, useLibrary } from '@/lib/library';
-import { startSharing, stopSharing, useSharing } from '@/lib/sharing';
+import { onLibraryChanged, updateLink, useSender } from '@/lib/sender';
+import { useSession } from '@/lib/session';
 import { toast } from '@/lib/toast';
 import { PlayerDialog } from './PlayerDialog';
+import { ShareDialog } from './ShareDialog';
+import { SignInDialog } from './SignInDialog';
+import { useObjectUrl } from './useObjectUrl';
 
 export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
   const { loaded, recordings } = useLibrary();
   const [query, setQuery] = useState('');
   const [playing, setPlaying] = useState<StoredRecording | null>(null);
+  const [sharing, setSharing] = useState<StoredRecording | null>(null);
+  const [signingIn, setSigningIn] = useState<StoredRecording | null>(null);
+  const session = useSession();
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -40,6 +46,9 @@ export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
   }
 
   if (recordings.length === 0) return <EmptyLibrary onStart={onEmptyStart} />;
+
+  const share = (rec: StoredRecording) =>
+    session.status === 'signed-in' ? setSharing(rec) : setSigningIn(rec);
 
   return (
     <section className="mt-14" aria-labelledby="lib-title">
@@ -72,48 +81,61 @@ export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
         <ul className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" data-testid="library">
           {visible.map((rec) => (
             <li key={rec.id}>
-              <RecordingCard rec={rec} onPlay={() => setPlaying(rec)} />
+              <RecordingCard rec={rec} onPlay={() => setPlaying(rec)} onShare={() => share(rec)} />
             </li>
           ))}
         </ul>
       )}
       {playing && <PlayerDialog recording={playing} onClose={() => setPlaying(null)} />}
+      {sharing && <ShareDialog recording={sharing} onClose={() => setSharing(null)} />}
+      {signingIn && (
+        <SignInDialog
+          onClose={() => setSigningIn(null)}
+          onSignedIn={() => {
+            const rec = signingIn;
+            setSigningIn(null);
+            setSharing(rec);
+          }}
+        />
+      )}
     </section>
   );
 }
 
-function useObjectUrl(blob: Blob | null): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!blob) return setUrl(null);
-    const u = URL.createObjectURL(blob);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [blob]);
-  return url;
-}
-
-function RecordingCard({ rec, onPlay }: { rec: StoredRecording; onPlay: () => void }) {
+function RecordingCard({
+  rec,
+  onPlay,
+  onShare,
+}: {
+  rec: StoredRecording;
+  onPlay: () => void;
+  onShare: () => void;
+}) {
   const thumb = useObjectUrl(rec.thumb);
   const [name, setName] = useState(rec.name);
-  const sharing = useSharing();
-  const status = sharing.statuses[rec.id];
-  const shareError = sharing.errors[rec.id];
-  const link = status?.slug ? linkFor(status.slug) : null;
+  const sender = useSender();
+  const session = useSession();
+  const link = sender.links.find((l) => l.localRecordingId === rec.id && l.status === 'active');
+  const status = link ? sender.statuses[link.slug] : undefined;
+  const sharing = !!link?.keepSharing;
+  const error = link ? sender.errors[link.slug] : undefined;
 
   useEffect(() => setName(rec.name), [rec.name]);
 
   const commitName = async () => {
     const next = name.trim() || 'Untitled';
     setName(next);
-    if (next !== rec.name) await updateRecording(rec.id, { name: next });
+    if (next === rec.name) return;
+    await updateRecording(rec.id, { name: next });
+    // Keep the link title in step so viewers see the new name.
+    if (link) await updateLink(link.slug, { title: next }).catch(() => {});
   };
 
   return (
     <article
       className={cx(
         'overflow-hidden rounded-card border border-line bg-surface',
-        status && 'ring-1 ring-ok/30',
+        status?.hosted && 'ring-1 ring-ok/30',
       )}
       data-testid="recording-card"
       data-id={rec.id}
@@ -154,32 +176,31 @@ function RecordingCard({ rec, onPlay }: { rec: StoredRecording; onPlay: () => vo
           {new Date(rec.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
         </p>
 
-        {status && (
+        {link && sharing && (
           <div
             className="mt-4 rounded-ctl border border-line bg-raised/60 p-3"
             data-testid="share-panel"
           >
             <div className="flex items-center gap-2 text-xs">
-              <StatusDot tone={link ? 'ok' : 'neutral'} />
-              {link ? (
+              {status?.hosted ? (
                 <>
-                  <span className="font-medium text-ok">Online</span>
+                  <Chip tone="ok">Online</Chip>
                   <span className="text-muted">
                     {status.sending
-                      ? `· sending to ${status.sending} viewer${status.sending > 1 ? 's' : ''}`
-                      : status.delivered
-                        ? `· delivered ${status.delivered}×`
-                        : '· while this tab is open'}
+                      ? `sending to ${status.sending} viewer${status.sending > 1 ? 's' : ''}`
+                      : `${link.viewCount} view${link.viewCount === 1 ? '' : 's'}`}
                   </span>
                 </>
               ) : (
-                <span className="text-muted">Creating link…</span>
+                <Chip tone="neutral">
+                  {sender.leader ? 'Connecting…' : 'Shared from another tab'}
+                </Chip>
               )}
             </div>
             <div className="mt-2.5 flex gap-2">
               <input
                 readOnly
-                value={link ?? ''}
+                value={link.url}
                 aria-label="Share link"
                 data-testid="share-link"
                 className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 font-mono text-xs"
@@ -187,10 +208,8 @@ function RecordingCard({ rec, onPlay }: { rec: StoredRecording; onPlay: () => vo
               />
               <Button
                 size="sm"
-                disabled={!link}
                 onClick={async () => {
-                  if (!link) return;
-                  await navigator.clipboard.writeText(link).catch(() => {});
+                  await navigator.clipboard.writeText(link.url).catch(() => {});
                   toast('Link copied');
                 }}
               >
@@ -199,28 +218,33 @@ function RecordingCard({ rec, onPlay }: { rec: StoredRecording; onPlay: () => vo
             </div>
           </div>
         )}
-        {shareError && <p className="mt-3 text-xs text-warn">{shareError}</p>}
+        {error && <p className="mt-3 text-xs text-warn">{error}</p>}
 
         <div className="mt-4 flex gap-2">
-          {status ? (
-            <Button variant="ghost" size="sm" onClick={() => stopSharing(rec.id)}>
-              Stop sharing
-            </Button>
+          {link && sharing ? (
+            <>
+              <Button variant="ghost" size="sm" onClick={onShare}>
+                Link settings
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  updateLink(link.slug, { keepSharing: false }).catch((e: Error) =>
+                    toast(e.message, 'error'),
+                  )
+                }
+              >
+                Stop sharing
+              </Button>
+            </>
           ) : (
-            <Button
-              variant="ink"
-              size="sm"
-              onClick={() =>
-                startSharing(rec.id).catch((e: Error) =>
-                  toast(`Couldn't share: ${e.message}`, 'error'),
-                )
-              }
-            >
-              Share
+            <Button variant="ink" size="sm" onClick={onShare}>
+              {session.status === 'signed-in' ? 'Share' : 'Share…'}
             </Button>
           )}
           <Button
-            variant={status ? 'ghost' : 'secondary'}
+            variant={sharing ? 'ghost' : 'secondary'}
             size="sm"
             onClick={() => downloadBlob(rec.blob, `${safeFilename(rec.name)}.${extFor(rec.mime)}`)}
           >
@@ -231,12 +255,12 @@ function RecordingCard({ rec, onPlay }: { rec: StoredRecording; onPlay: () => vo
             size="sm"
             className="ml-auto"
             onClick={async () => {
-              const msg = status
-                ? 'Delete this recording from this browser? People with its link will no longer be able to get it. This cannot be undone.'
+              const msg = link
+                ? 'Delete this recording from this browser? Its link will stop working until you share it again from a browser that has the file. This cannot be undone.'
                 : 'Delete this recording from this browser? This cannot be undone.';
               if (!window.confirm(msg)) return;
-              stopSharing(rec.id);
               await deleteRecording(rec.id);
+              await onLibraryChanged();
             }}
           >
             Delete
@@ -247,7 +271,7 @@ function RecordingCard({ rec, onPlay }: { rec: StoredRecording; onPlay: () => vo
   );
 }
 
-function EmptyLibrary({ onStart }: { onStart?: () => void }) {
+function EmptyLibrary({ onStart }: { onStart?: (() => void) | undefined }) {
   return (
     <Card className="mt-14 px-10 py-12 text-center">
       <h2 className="text-xl font-semibold tracking-tight">No recordings yet</h2>

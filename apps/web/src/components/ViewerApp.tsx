@@ -20,22 +20,37 @@ import {
   Spinner,
   cx,
 } from '@cuecast/ui';
+import type { PublicLink } from '@cuecast/protocol';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { WS_URL, getRtcConfig } from '@/lib/config';
 import { e2eEnabled, sha256Hex } from '@/lib/test-hooks';
 import { ViewerHeader } from './AppHeader';
 import { Player } from './Player';
 
-export function ViewerApp({ slug }: { slug: string }) {
-  const [state, setState] = useState<ViewerState>({ kind: 'connecting' });
+/** What the server already knows about the link, rendered before any connection. */
+function initialState(info: LinkInfo): ViewerState {
+  if (info === null) return { kind: 'refused', reason: 'not-found', retryInMs: null };
+  if (info && info.status !== 'active')
+    return { kind: 'refused', reason: info.status, retryInMs: null };
+  return { kind: 'connecting' };
+}
+
+/** `null`: the link doesn't exist. `undefined`: the API couldn't be reached, so just try connecting. */
+export type LinkInfo = PublicLink | null | undefined;
+
+export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
+  const [state, setState] = useState<ViewerState>(() => initialState(info));
   const clientRef = useRef<ViewerClient | null>(null);
+  const final = info === null || (!!info && info.status !== 'active');
 
   useEffect(() => {
+    // Revoked, expired and unknown links are final: no reason to open a connection.
+    if (final) return;
     const client = new ViewerClient({ wsUrl: WS_URL, slug, getRtcConfig, onState: setState });
     clientRef.current = client;
     client.start();
     return () => client.stop();
-  }, [slug]);
+  }, [slug, final]);
 
   // Lets e2e tests compare the received file with the original without copying it out.
   useEffect(() => {
@@ -63,9 +78,12 @@ export function ViewerApp({ slug }: { slug: string }) {
       <ViewerHeader />
       <main className="mx-auto max-w-[1120px] px-6 py-10">
         {state.kind === 'ready' ? (
-          <Ready state={state} />
+          <Ready
+            state={state}
+            allowDownload={info?.allowDownload ?? state.file.meta.allowDownload}
+          />
         ) : (
-          <Waiting state={state} onRetry={() => clientRef.current?.start()} />
+          <Waiting state={state} info={info} onRetry={() => clientRef.current?.start()} />
         )}
       </main>
     </>
@@ -74,12 +92,27 @@ export function ViewerApp({ slug }: { slug: string }) {
 
 function Waiting({
   state,
+  info,
   onRetry,
 }: {
   state: Exclude<ViewerState, { kind: 'ready' }>;
+  info: LinkInfo;
   onRetry: () => void;
 }) {
-  const meta = state.kind === 'receiving' ? state.meta : null;
+  const live = state.kind === 'receiving' ? state.meta : null;
+  // Server metadata first so the title and length show before the sender connects.
+  const meta =
+    live ??
+    (info?.status === 'active'
+      ? {
+          name: info.title,
+          durationMs: info.durationMs,
+          size: info.sizeBytes,
+          markers: [] as unknown[],
+        }
+      : null);
+  const thumb =
+    info?.status === 'active' && info.hasThumbnail ? `/api/links/${info.slug}/thumbnail.jpg` : null;
 
   return (
     <div className="mx-auto max-w-[880px]" data-testid="viewer" data-state={state.kind}>
@@ -96,10 +129,13 @@ function Waiting({
       <div className="relative mt-8 overflow-hidden rounded-card border border-line">
         <div
           className={cx(
-            'thumb-placeholder aspect-video',
+            'aspect-video',
+            !thumb && 'thumb-placeholder',
             (state.kind === 'offline' || state.kind === 'sender-left') && 'opacity-60 grayscale',
           )}
-        />
+        >
+          {thumb && <img src={thumb} alt="" className="h-full w-full object-cover blur-[2px]" />}
+        </div>
         <div className="absolute inset-0 grid place-items-center bg-bg/70 p-4">
           <StatusCard state={state} onRetry={onRetry} />
         </div>
@@ -254,7 +290,13 @@ function Refused({
   );
 }
 
-function Ready({ state }: { state: Extract<ViewerState, { kind: 'ready' }> }) {
+function Ready({
+  state,
+  allowDownload,
+}: {
+  state: Extract<ViewerState, { kind: 'ready' }>;
+  allowDownload: boolean;
+}) {
   const { blob, meta } = state.file;
   const downloadUrl = useMemo(() => URL.createObjectURL(blob), [blob]);
   useEffect(() => () => URL.revokeObjectURL(downloadUrl), [downloadUrl]);
@@ -276,7 +318,7 @@ function Ready({ state }: { state: Extract<ViewerState, { kind: 'ready' }> }) {
             })}
           </p>
         </div>
-        {meta.allowDownload ? (
+        {allowDownload ? (
           <a
             href={downloadUrl}
             download={`${safeFilename(meta.name)}.${extFor(meta.mime)}`}

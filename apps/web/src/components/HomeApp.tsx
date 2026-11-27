@@ -1,25 +1,16 @@
 'use client';
 
-import { requestPersistentStorage } from '@cuecast/core';
 import { useEffect, useRef } from 'react';
 import { useRecorder } from '@/lib/use-recorder';
-import { AppHeader } from './AppHeader';
+import { AppShell } from './AppShell';
 import { Library } from './Library';
-import { SharingIndicator, Toasts } from './Overlays';
 import { RecorderPanel } from './RecorderPanel';
 import { HowLinksWork, StorageCard } from './SidePanels';
-import { installTestHooks } from '@/lib/test-hooks';
 
 export function HomeApp() {
   const recorder = useRecorder();
   const topRef = useRef<HTMLDivElement>(null);
   const live = recorder.state !== 'idle';
-
-  useEffect(() => {
-    // Ask once up front so recordings survive low-disk eviction.
-    void requestPersistentStorage();
-    installTestHooks();
-  }, []);
 
   useEffect(() => {
     document.title = live
@@ -28,8 +19,7 @@ export function HomeApp() {
   }, [live]);
 
   return (
-    <>
-      <AppHeader />
+    <AppShell recording={live}>
       <main className="mx-auto max-w-[1120px] px-6 pb-28 pt-10" ref={topRef}>
         {live ? (
           <RecorderPanel recorder={recorder} />
@@ -49,8 +39,6 @@ export function HomeApp() {
           <Library onEmptyStart={() => topRef.current?.scrollIntoView({ behavior: 'smooth' })} />
         </div>
       </main>
-      <SharingIndicator recording={live} />
-      <Toasts />
-    </>
+    </AppShell>
   );
 }

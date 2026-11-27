@@ -140,6 +140,29 @@ describe('share links', () => {
     expect(first.link.slug).toMatch(/^[0-9A-Za-z]{16}$/);
   });
 
+  it('concurrent shares of the same recording end up with one link', async () => {
+    const u = await upsertGoogleUser(db.m, profile);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => createOrReuseLink(db.m, newLink(u._id))),
+    );
+    expect(new Set(results.map((r) => r.link.slug)).size).toBe(1);
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    expect(await db.m.shareLinks.countDocuments()).toBe(1);
+  });
+
+  it('replaces an expired link with a fresh one', async () => {
+    const u = await upsertGoogleUser(db.m, profile);
+    const old = await createOrReuseLink(
+      db.m,
+      newLink(u._id, { expiresAt: new Date(Date.now() + 50) }),
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    const fresh = await createOrReuseLink(db.m, newLink(u._id));
+    expect(fresh.created).toBe(true);
+    expect(fresh.link.slug).not.toBe(old.link.slug);
+    expect(linkStatus((await findLinkBySlug(db.m, old.link.slug))!)).toBe('expired');
+  });
+
   it('mints a new link once the old one is revoked', async () => {
     const u = await upsertGoogleUser(db.m, profile);
     const first = await createOrReuseLink(db.m, newLink(u._id));

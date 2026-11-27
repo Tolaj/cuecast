@@ -5,17 +5,21 @@ const apiOrigin = process.env.API_ORIGIN ?? 'http://localhost:4000';
 const wsUrl = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:4000/ws';
 const wsOrigin = new URL(wsUrl).origin;
 
+// Google Identity Services is the only third-party script, loaded on demand for sign-in.
+const GOOGLE = 'https://accounts.google.com';
+
 // WebRTC itself isn't governed by CSP; we only need to allow the signaling socket,
 // blob: URLs for local playback, and data:/blob: images for thumbnails.
 // TODO(phase 6): move script-src to per-request nonces and drop 'unsafe-inline'.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
-  "style-src 'self' 'unsafe-inline'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} ${GOOGLE}/gsi/client`,
+  `style-src 'self' 'unsafe-inline' ${GOOGLE}/gsi/style`,
+  `frame-src ${GOOGLE}/gsi/`,
   "img-src 'self' blob: data:",
   "media-src 'self' blob:",
   "font-src 'self'",
-  `connect-src 'self' ${wsOrigin}`,
+  `connect-src 'self' ${wsOrigin} ${GOOGLE}/gsi/`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

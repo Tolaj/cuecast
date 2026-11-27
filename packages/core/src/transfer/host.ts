@@ -2,6 +2,7 @@ import {
   DATA_CHANNEL_LABEL,
   parseServerMessage,
   type ClientMessage,
+  type HostRefusal,
   type ServerMessage,
   type TransferMeta,
 } from '@cuecast/protocol';
@@ -14,29 +15,38 @@ export interface ShareableFile {
 }
 
 export interface ShareStatus {
-  recordingId: string;
-  slug: string | null;
+  slug: string;
+  /** The server confirmed this connection hosts the link. */
+  hosted: boolean;
   /** Viewers currently receiving the file. */
   sending: number;
-  /** Completed transfers since this link started hosting. */
+  /** Completed transfers since this tab started hosting the link. */
   delivered: number;
 }
+
+export type LinkError = HostRefusal | 'taken-over';
 
 export interface ShareHostOptions {
   wsUrl: string;
   getRtcConfig: () => Promise<RTCConfiguration>;
+  /**
+   * For clients without cookies (the extension): returns a bearer token sent as an `auth` message.
+   * Web clients omit it and are authenticated by the access cookie on the upgrade.
+   */
+  getAuthToken?: () => Promise<string | null>;
+  /** Called when the server says we're not signed in. Return true after refreshing the session to reconnect. */
+  onUnauthenticated?: () => Promise<boolean>;
   onStatus?: (status: ShareStatus) => void;
   onConnectionChange?: (online: boolean) => void;
-  /** Fatal per-link problems, e.g. another tab took over the link. */
-  onLinkError?: (recordingId: string, error: 'taken-over') => void;
+  /** The link can't be hosted from here any more (revoked, expired, another tab took over...). */
+  onLinkError?: (slug: string, error: LinkError) => void;
   WebSocketImpl?: typeof WebSocket;
 }
 
 interface Entry {
-  recordingId: string;
-  secret: string;
-  slug: string | null;
+  slug: string;
   load: () => Promise<ShareableFile | null>;
+  hosted: boolean;
   sending: number;
   delivered: number;
 }
@@ -53,9 +63,8 @@ const MAX_BACKOFF_MS = 15_000;
  */
 export class ShareHost {
   private ws: WebSocket | null = null;
-  private entries = new Map<string, Entry>(); // recordingId -> entry
+  private entries = new Map<string, Entry>(); // slug -> entry
   private peers = new Map<string, ViewerPeer>(); // viewerId -> peer
-  private pendingHosts: string[][] = []; // secrets awaiting a `hosted` reply, in send order
   private stopped = false;
   private backoff = 1000;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -67,48 +76,40 @@ export class ShareHost {
     return this.ws?.readyState === 1;
   }
 
-  /** Starts serving a recording. Resolves once the server confirms its slug. */
-  share(recordingId: string, secret: string, load: Entry['load']): void {
-    if (this.entries.has(recordingId)) return;
-    this.entries.set(recordingId, {
-      recordingId,
-      secret,
-      slug: null,
-      load,
-      sending: 0,
-      delivered: 0,
-    });
+  get slugs(): string[] {
+    return [...this.entries.keys()];
+  }
+
+  /** Starts serving a link. `load` is called for each viewer so renames and deletions take effect. */
+  share(slug: string, load: Entry['load']): void {
+    if (this.entries.has(slug)) return;
+    this.entries.set(slug, { slug, load, hosted: false, sending: 0, delivered: 0 });
     this.stopped = false;
-    if (this.online) this.sendHost([secret]);
+    if (this.online) this.send({ type: 'host', slugs: [slug] });
     else this.connect();
   }
 
-  unshare(recordingId: string): void {
-    const entry = this.entries.get(recordingId);
+  unshare(slug: string): void {
+    const entry = this.entries.get(slug);
     if (!entry) return;
-    this.entries.delete(recordingId);
-    if (entry.slug) {
-      for (const [id, p] of this.peers) if (p.slug === entry.slug) this.closePeer(id);
-      this.send({ type: 'unhost', slugs: [entry.slug] });
-    }
+    this.entries.delete(slug);
+    for (const [id, p] of this.peers) if (p.slug === slug) this.closePeer(id);
+    if (entry.hosted) this.send({ type: 'unhost', slugs: [slug] });
     if (this.entries.size === 0) this.stop();
   }
 
-  status(recordingId: string): ShareStatus | null {
-    const e = this.entries.get(recordingId);
+  status(slug: string): ShareStatus | null {
+    const e = this.entries.get(slug);
     return e ? this.toStatus(e) : null;
-  }
-
-  get sharedIds(): string[] {
-    return [...this.entries.keys()];
   }
 
   stop(): void {
     this.stopped = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     for (const id of [...this.peers.keys()]) this.closePeer(id);
-    this.ws?.close();
+    const ws = this.ws;
     this.ws = null;
+    ws?.close();
     this.entries.clear();
   }
 
@@ -120,12 +121,13 @@ export class ShareHost {
     const ws = new WS(this.opts.wsUrl);
     this.ws = ws;
 
-    ws.onopen = () => {
+    ws.onopen = async () => {
       this.backoff = 1000;
-      this.pendingHosts = [];
+      const token = await this.opts.getAuthToken?.();
+      if (token) this.send({ type: 'auth', token });
       this.opts.onConnectionChange?.(true);
-      const secrets = [...this.entries.values()].map((e) => e.secret);
-      if (secrets.length) this.sendHost(secrets);
+      const slugs = [...this.entries.keys()];
+      if (slugs.length) this.send({ type: 'host', slugs });
     };
     ws.onmessage = (ev) => {
       const parsed = parseServerMessage(String(ev.data));
@@ -135,15 +137,19 @@ export class ShareHost {
       if (this.ws !== ws) return;
       this.ws = null;
       for (const id of [...this.peers.keys()]) this.closePeer(id);
-      for (const e of this.entries.values()) e.slug = null;
+      for (const e of this.entries.values()) {
+        e.hosted = false;
+        this.emit(e);
+      }
       this.opts.onConnectionChange?.(false);
       this.scheduleReconnect();
     };
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(delay = this.backoff): void {
     if (this.stopped || this.entries.size === 0) return;
-    this.reconnectTimer = setTimeout(() => this.connect(), this.backoff);
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => this.connect(), delay);
     this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
   }
 
@@ -151,41 +157,46 @@ export class ShareHost {
     if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg));
   }
 
-  private sendHost(secrets: string[]): void {
-    this.pendingHosts.push(secrets);
-    this.send({ type: 'host', secrets });
-  }
-
-  private entryBySlug(slug: string): Entry | undefined {
-    for (const e of this.entries.values()) if (e.slug === slug) return e;
-    return undefined;
+  /** Drops a link the server won't let us host and tells the app why. */
+  private fail(slug: string, error: LinkError): void {
+    if (!this.entries.has(slug)) return;
+    for (const [id, p] of this.peers) if (p.slug === slug) this.closePeer(id);
+    this.entries.delete(slug);
+    this.opts.onLinkError?.(slug, error);
   }
 
   // ---------- Messages ----------
 
   private async onMessage(msg: ServerMessage): Promise<void> {
     switch (msg.type) {
-      case 'hosted': {
-        // The server answers each `host` in order with slugs in the same order as the secrets.
-        const secrets = this.pendingHosts.shift() ?? [];
-        secrets.forEach((secret, i) => {
-          const entry = [...this.entries.values()].find((e) => e.secret === secret);
-          const slug = msg.slugs[i];
-          if (entry && slug) {
-            entry.slug = slug;
-            this.emit(entry);
+      case 'hosted':
+        for (const slug of msg.slugs) {
+          const e = this.entries.get(slug);
+          if (e) {
+            e.hosted = true;
+            this.emit(e);
           }
-        });
+        }
+        for (const { slug, reason } of msg.rejected) this.fail(slug, reason);
         break;
-      }
-      case 'taken-over': {
-        const entry = this.entryBySlug(msg.slug);
-        if (entry) {
-          this.entries.delete(entry.recordingId);
-          this.opts.onLinkError?.(entry.recordingId, 'taken-over');
+      case 'unhosted':
+        // Server-initiated (the owner revoked, expired or deleted the link elsewhere).
+        for (const slug of msg.slugs)
+          if (this.entries.get(slug)?.hosted) this.fail(slug, 'revoked');
+        break;
+      case 'taken-over':
+        this.fail(msg.slug, 'taken-over');
+        break;
+      case 'error':
+        if (msg.code === 'unauthenticated') {
+          // Access token expired: refresh, then reconnect so the new cookie or token is used.
+          const ok = (await this.opts.onUnauthenticated?.()) ?? false;
+          const ws = this.ws;
+          this.ws = null;
+          ws?.close();
+          if (ok) this.scheduleReconnect(0);
         }
         break;
-      }
       case 'viewer-joined':
         await this.connectViewer(msg.slug, msg.viewerId);
         break;
@@ -204,7 +215,7 @@ export class ShareHost {
   }
 
   private async connectViewer(slug: string, viewerId: string): Promise<void> {
-    const entry = this.entryBySlug(slug);
+    const entry = this.entries.get(slug);
     if (!entry) return;
     this.rtcConfig ??= await this.opts.getRtcConfig();
     const peer = createPeer(this.rtcConfig, (data) =>
@@ -256,7 +267,7 @@ export class ShareHost {
   }
 
   private toStatus(e: Entry): ShareStatus {
-    return { recordingId: e.recordingId, slug: e.slug, sending: e.sending, delivered: e.delivered };
+    return { slug: e.slug, hosted: e.hosted, sending: e.sending, delivered: e.delivered };
   }
 
   private emit(e: Entry): void {

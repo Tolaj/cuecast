@@ -12,6 +12,8 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  // Absolute URLs for Open Graph images on shared links.
+  metadataBase: new URL(process.env.WEB_ORIGIN ?? 'http://localhost:3000'),
   title: { default: 'Cuecast · Record your screen. Keep it yours.', template: '%s · Cuecast' },
   description:
     'Local-first screen recorder for humans and AI agents. Recordings stay on your device and are shared peer to peer.',

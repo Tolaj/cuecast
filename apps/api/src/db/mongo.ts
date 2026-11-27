@@ -33,6 +33,11 @@ export interface ShareLinkDoc {
   mime: string;
   thumbnail?: string | undefined;
   localRecordingId: string;
+  /**
+   * "owner:device:recording" while the link is the active one for that recording, unset once it's
+   * revoked or found expired. A unique sparse index on it makes concurrent shares reuse one link.
+   */
+  activeKey?: string | undefined;
   senderDeviceId: string;
   allowDownload: boolean;
   keepSharing: boolean;
@@ -91,6 +96,7 @@ const shareLinkSchema = new Schema<ShareLinkDoc>(
     mime: { type: String, required: true },
     thumbnail: { type: String },
     localRecordingId: { type: String, required: true },
+    activeKey: { type: String, unique: true, sparse: true },
     senderDeviceId: { type: String, required: true },
     allowDownload: { type: Boolean, default: true },
     keepSharing: { type: Boolean, default: true },

@@ -39,6 +39,7 @@ export class ViewerClient {
   private stopped = false;
   private meta: TransferMeta | null = null;
   private lastProgressAt = 0;
+  private generation = 0;
 
   constructor(private readonly opts: ViewerOptions) {
     this.receiver = new FileReceiver({
@@ -73,6 +74,7 @@ export class ViewerClient {
 
   stop(): void {
     this.stopped = true;
+    this.generation++;
     this.teardown();
   }
 
@@ -83,7 +85,10 @@ export class ViewerClient {
     this.receiver.reset();
     this.opts.onState({ kind: 'connecting' });
 
+    const gen = ++this.generation;
     const config = await this.opts.getRtcConfig();
+    // stop() or a newer connect() may have run while we waited; joining now would add a ghost viewer.
+    if (this.stopped || gen !== this.generation) return;
     const WS = this.opts.WebSocketImpl ?? WebSocket;
     const ws = new WS(this.opts.wsUrl);
     this.ws = ws;
@@ -134,6 +139,14 @@ export class ViewerClient {
         break;
       case 'host-left':
         if (!this.receiver.isFinished) this.retry('sender-left');
+        break;
+      case 'revoked':
+        // The owner revoked the link mid-transfer. Final: don't retry.
+        if (!this.receiver.isFinished) {
+          this.teardown();
+          this.stopped = true;
+          this.opts.onState({ kind: 'refused', reason: 'revoked', retryInMs: null });
+        }
         break;
       default:
         break;

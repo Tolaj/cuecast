@@ -1,0 +1,243 @@
+'use client';
+
+import { ShareHost, thumbnailDataUrl, type LinkError, type ShareStatus } from '@cuecast/core';
+import type { CreateLink, Link, UpdateLink } from '@cuecast/protocol';
+import { useSyncExternalStore } from 'react';
+import { api, refreshSession } from './api';
+import { WS_URL, getRtcConfig } from './config';
+import { getDeviceId } from './device';
+import { refreshLibrary, store } from './library';
+import { getSession, subscribeSession } from './session';
+
+/**
+ * The tab's single sender. It owns the WebSocket and hosts every link marked "Keep sharing" whose
+ * recording lives in this browser. Only one tab per browser hosts at a time (Web Locks), so tabs
+ * don't keep taking links from each other.
+ */
+
+export interface SenderSnapshot {
+  /** This user's links, newest first. Empty when signed out. */
+  links: Link[];
+  loaded: boolean;
+  /** Live hosting status by slug, for links this tab serves. */
+  statuses: Record<string, ShareStatus>;
+  /** This tab holds the sender lock. Other tabs show "sharing from another tab". */
+  leader: boolean;
+  online: boolean;
+  errors: Record<string, string>;
+}
+
+let snap: SenderSnapshot = {
+  links: [],
+  loaded: false,
+  statuses: {},
+  leader: false,
+  online: false,
+  errors: {},
+};
+const listeners = new Set<() => void>();
+const SERVER: SenderSnapshot = snap;
+
+function set(patch: Partial<SenderSnapshot>): void {
+  snap = { ...snap, ...patch };
+  for (const l of listeners) l();
+}
+
+const ERROR_COPY: Record<LinkError, string> = {
+  revoked: 'This link was revoked.',
+  expired: 'This link has expired.',
+  'not-found': 'This link no longer exists.',
+  'not-owner': 'This link belongs to another account.',
+  'taken-over': 'This link is now being shared from another device.',
+};
+
+let host: ShareHost | null = null;
+let started = false;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+function getHost(): ShareHost {
+  host ??= new ShareHost({
+    wsUrl: WS_URL,
+    getRtcConfig,
+    onUnauthenticated: refreshSession,
+    onStatus: (s) => set({ statuses: { ...snap.statuses, [s.slug]: s } }),
+    onConnectionChange: (online) => set({ online }),
+    onLinkError: (slug, error) => {
+      const { [slug]: _gone, ...statuses } = snap.statuses;
+      set({ statuses, errors: { ...snap.errors, [slug]: ERROR_COPY[error] } });
+      void refreshLinks();
+    },
+  });
+  return host;
+}
+
+/** Links this browser can serve: active, keep sharing on, made on this device, recording present. */
+async function eligibleSlugs(links: Link[]): Promise<Map<string, string>> {
+  const deviceId = getDeviceId();
+  const out = new Map<string, string>(); // slug -> recordingId
+  for (const l of links) {
+    if (l.status !== 'active' || !l.keepSharing || l.senderDeviceId !== deviceId) continue;
+    if (await store.get(l.localRecordingId)) out.set(l.slug, l.localRecordingId);
+  }
+  return out;
+}
+
+/** Brings what this tab hosts in line with the server's view of the user's links. */
+async function reconcile(): Promise<void> {
+  if (!snap.leader || getSession().status !== 'signed-in') {
+    host?.stop();
+    host = null;
+    set({ statuses: {}, online: false });
+    return;
+  }
+  const want = await eligibleSlugs(snap.links);
+  const h = getHost();
+  for (const slug of h.slugs) if (!want.has(slug)) h.unshare(slug);
+  for (const [slug, recordingId] of want) {
+    if (h.slugs.includes(slug)) continue;
+    h.share(slug, async () => {
+      // Re-read for every viewer so renames show up and a deleted recording stops being served.
+      const r = await store.get(recordingId);
+      const link = snap.links.find((l) => l.slug === slug);
+      if (!r || !link) return null;
+      return {
+        blob: r.blob,
+        meta: {
+          name: link.title,
+          mime: r.mime,
+          durationMs: r.durationMs,
+          createdAt: r.createdAt,
+          markers: r.markers,
+          allowDownload: link.allowDownload,
+        },
+      };
+    });
+  }
+  const statuses = Object.fromEntries(Object.entries(snap.statuses).filter(([s]) => want.has(s)));
+  set({ statuses });
+}
+
+export async function refreshLinks(): Promise<void> {
+  if (getSession().status !== 'signed-in') {
+    set({ links: [], loaded: true });
+    await reconcile();
+    return;
+  }
+  try {
+    const { links } = await api<{ links: Link[] }>('/links');
+    set({ links, loaded: true });
+  } catch {
+    set({ loaded: true });
+  }
+  await reconcile();
+}
+
+/** Starts the manager once per tab. Safe to call from any page. */
+export function startSender(): void {
+  if (started || typeof window === 'undefined') return;
+  started = true;
+
+  const becomeLeader = () => {
+    set({ leader: true });
+    void reconcile();
+  };
+  if (navigator.locks?.request) {
+    // Held until the tab closes; the next tab in line takes over automatically.
+    void navigator.locks.request('cuecast-sender', () => {
+      becomeLeader();
+      return new Promise<void>(() => {});
+    });
+  } else {
+    becomeLeader();
+  }
+
+  subscribeSession(() => void refreshLinks());
+  void refreshLinks();
+  // Keeps presence and view counts fresh on the dashboard.
+  pollTimer = setInterval(() => void refreshLinks(), 10_000);
+  window.addEventListener('pagehide', () => {
+    if (pollTimer) clearInterval(pollTimer);
+  });
+}
+
+export function linkForRecording(recordingId: string): Link | undefined {
+  const deviceId = getDeviceId();
+  return snap.links.find(
+    (l) =>
+      l.localRecordingId === recordingId && l.senderDeviceId === deviceId && l.status === 'active',
+  );
+}
+
+const inflightShares = new Map<string, Promise<Link>>();
+
+/** Creates (or reuses) the link for a recording and starts hosting it. Requires sign-in. */
+export function shareRecording(recordingId: string): Promise<Link> {
+  // A double click or a remounted dialog shouldn't send two creates for the same recording.
+  let p = inflightShares.get(recordingId);
+  if (!p) {
+    p = createShare(recordingId).finally(() => inflightShares.delete(recordingId));
+    inflightShares.set(recordingId, p);
+  }
+  return p;
+}
+
+async function createShare(recordingId: string): Promise<Link> {
+  const rec = await store.get(recordingId);
+  if (!rec) throw new Error('Recording not found');
+  const thumbnail = rec.thumb ? await thumbnailDataUrl(rec.thumb).catch(() => null) : null;
+  const body: CreateLink = {
+    localRecordingId: rec.id,
+    senderDeviceId: getDeviceId(),
+    title: rec.name,
+    durationMs: rec.durationMs,
+    sizeBytes: rec.size,
+    mime: rec.mime,
+    keepSharing: true,
+    ...(thumbnail ? { thumbnail } : {}),
+  };
+  const { link } = await api<{ link: Link }>('/links', { method: 'POST', json: body });
+  const { [link.slug]: _cleared, ...errors } = snap.errors;
+  set({ links: [link, ...snap.links.filter((l) => l.slug !== link.slug)], errors });
+  await reconcile();
+  return link;
+}
+
+export async function updateLink(slug: string, patch: UpdateLink): Promise<Link> {
+  const link = await api<Link>(`/links/${slug}`, { method: 'PATCH', json: patch });
+  set({ links: snap.links.map((l) => (l.slug === slug ? link : l)) });
+  await reconcile();
+  return link;
+}
+
+export async function revokeLink(slug: string): Promise<void> {
+  const link = await api<Link>(`/links/${slug}/revoke`, { method: 'POST' });
+  set({ links: snap.links.map((l) => (l.slug === slug ? link : l)) });
+  await reconcile();
+}
+
+export async function deleteLink(slug: string): Promise<void> {
+  await api(`/links/${slug}`, { method: 'DELETE' });
+  set({ links: snap.links.filter((l) => l.slug !== slug) });
+  await reconcile();
+}
+
+/** Call after the library changes so links for deleted recordings stop being hosted. */
+export async function onLibraryChanged(): Promise<void> {
+  await refreshLibrary();
+  await reconcile();
+}
+
+export function useSender(): SenderSnapshot {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      startSender();
+      return () => listeners.delete(cb);
+    },
+    () => snap,
+    () => SERVER,
+  );
+}
+
+/** Exposed for e2e tests. */
+export const senderTestHooks = { snapshot: () => snap };

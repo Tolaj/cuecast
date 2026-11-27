@@ -74,3 +74,34 @@ export function downloadBlob(blob: Blob, filename: string): void {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+/**
+ * A JPEG data URL no larger than `maxBytes` (decoded), for link previews. Steps the width and
+ * quality down until it fits. Returns null if even the smallest attempt is too big.
+ */
+export async function thumbnailDataUrl(source: Blob, maxBytes = 40 * 1024): Promise<string | null> {
+  const bitmap = await createImageBitmap(source);
+  try {
+    for (const width of [480, 400, 320, 240]) {
+      for (const quality of [0.75, 0.6, 0.45]) {
+        const h =
+          Math.round((bitmap.height / bitmap.width) * width) || Math.round((width * 9) / 16);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = h;
+        canvas.getContext('2d')?.drawImage(bitmap, 0, 0, width, h);
+        const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', quality));
+        if (blob && blob.size <= maxBytes) {
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          let bin = '';
+          for (let i = 0; i < bytes.length; i += 0x8000)
+            bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          return `data:image/jpeg;base64,${btoa(bin)}`;
+        }
+      }
+    }
+    return null;
+  } finally {
+    bitmap.close();
+  }
+}
