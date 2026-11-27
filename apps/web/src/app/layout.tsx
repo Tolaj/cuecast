@@ -14,7 +14,7 @@ const mono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: { default: 'Cuecast · Record your screen. Keep it yours.', template: '%s · Cuecast' },
   description:
-    'Record your screen in the browser. Recordings stay on your device and are shared peer to peer.',
+    'Local-first screen recorder for humans and AI agents. Recordings stay on your device and are shared peer to peer.',
 };
 
 export const viewport: Viewport = {

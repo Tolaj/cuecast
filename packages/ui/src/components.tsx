@@ -4,16 +4,6 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' ');
 }
 
-export function Logo({ size = 'md' }: { size?: 'sm' | 'md' }) {
-  const box = size === 'sm' ? 'h-6 w-6 rounded-md' : 'h-7 w-7 rounded-lg';
-  const dot = size === 'sm' ? 'h-2 w-2' : 'h-2.5 w-2.5';
-  return (
-    <span className={cx('grid place-items-center bg-ink', box)} aria-hidden="true">
-      <span className={cx('rounded-full bg-accent', dot)} />
-    </span>
-  );
-}
-
 type Variant = 'primary' | 'ink' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg';
 
