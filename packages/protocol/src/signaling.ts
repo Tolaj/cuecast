@@ -27,15 +27,18 @@ export type SignalData = z.infer<typeof signalDataSchema>;
 // ---------- Client -> server ----------
 
 /**
- * Phase 1 only: ownership is proven Beam-style. The sender keeps a secret and the slug is a hash of it,
- * so holding a link lets you watch but not impersonate the sender. Phase 2 replaces this with
- * authenticated `{ slugs }` hosting.
+ * Authenticates a socket that can't send cookies (the extension). Web clients are authenticated
+ * by the access-token cookie on the upgrade request and never send this.
  */
-export const hostSecretSchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
+export const authMsg = z.object({
+  type: z.literal('auth'),
+  token: z.string().min(10).max(4096),
+});
 
+/** Serve one or more share links. The server checks ownership, revocation and expiry for each. */
 export const hostMsg = z.object({
   type: z.literal('host'),
-  secrets: z.array(hostSecretSchema).min(1).max(100),
+  slugs: z.array(slugSchema).min(1).max(100),
 });
 
 export const unhostMsg = z.object({
@@ -73,6 +76,7 @@ export const deliveredMsg = z.object({
  * a message with `to` is the sender's form, one without is the viewer's.
  */
 export const clientMessageSchema = z.union([
+  authMsg,
   hostMsg,
   unhostMsg,
   joinMsg,
@@ -87,8 +91,17 @@ export type ClientMessage = z.infer<typeof clientMessageSchema>;
 export const joinRefusal = z.enum(['offline', 'revoked', 'expired', 'full', 'not-found']);
 export type JoinRefusal = z.infer<typeof joinRefusal>;
 
+/** Why a link couldn't be hosted. */
+export const hostRefusal = z.enum(['not-found', 'not-owner', 'revoked', 'expired']);
+export type HostRefusal = z.infer<typeof hostRefusal>;
+
 export const serverMessageSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('hosted'), slugs: z.array(slugSchema) }),
+  z.object({ type: z.literal('authed'), userId: z.string() }),
+  z.object({
+    type: z.literal('hosted'),
+    slugs: z.array(slugSchema),
+    rejected: z.array(z.object({ slug: slugSchema, reason: hostRefusal })).default([]),
+  }),
   z.object({ type: z.literal('unhosted'), slugs: z.array(slugSchema) }),
   /** Another connection took over hosting this link (newest sender wins). */
   z.object({ type: z.literal('taken-over'), slug: slugSchema }),
@@ -97,6 +110,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('joined'), viewerId: viewerIdSchema }),
   z.object({ type: z.literal('refused'), reason: joinRefusal }),
   z.object({ type: z.literal('host-left') }),
+  /** Sent to viewers mid-session when the owner revokes the link. */
+  z.object({ type: z.literal('revoked') }),
   z.object({
     type: z.literal('signal'),
     /** `host` when relayed to a viewer, otherwise the viewer's id. */
@@ -106,7 +121,14 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('error'),
-    code: z.enum(['bad-message', 'not-host', 'not-viewer', 'rate-limited', 'internal']),
+    code: z.enum([
+      'bad-message',
+      'unauthenticated',
+      'not-host',
+      'not-viewer',
+      'rate-limited',
+      'internal',
+    ]),
     message: z.string().max(500),
   }),
 ]);

@@ -8,10 +8,11 @@ import {
   rtcConfigSchema,
   slugSchema,
   transferControlSchema,
+  createLinkSchema,
+  updateLinkSchema,
 } from './index';
 
 const SLUG = 'AbCdEfGh12345678';
-const SECRET = 'secret_secret_secret_1234';
 
 describe('slugs', () => {
   it('generates unique slugs that pass validation', () => {
@@ -32,7 +33,7 @@ describe('slugs', () => {
 
 describe('client messages', () => {
   it('parses host, join and delivered', () => {
-    expect(parseClientMessage(JSON.stringify({ type: 'host', secrets: [SECRET] })).ok).toBe(true);
+    expect(parseClientMessage(JSON.stringify({ type: 'host', slugs: [SLUG] })).ok).toBe(true);
     expect(parseClientMessage(JSON.stringify({ type: 'join', slug: SLUG })).ok).toBe(true);
     expect(
       parseClientMessage(
@@ -68,7 +69,8 @@ describe('client messages', () => {
   it('rejects junk', () => {
     expect(parseClientMessage('not json').ok).toBe(false);
     expect(parseClientMessage(JSON.stringify({ type: 'nope' })).ok).toBe(false);
-    expect(parseClientMessage(JSON.stringify({ type: 'host', secrets: ['tiny'] })).ok).toBe(false);
+    expect(parseClientMessage(JSON.stringify({ type: 'host', slugs: ['tiny'] })).ok).toBe(false);
+    expect(parseClientMessage(JSON.stringify({ type: 'host', slugs: [] })).ok).toBe(false);
     expect(parseClientMessage(JSON.stringify({ type: 'join', slug: 'bad slug!!' })).ok).toBe(false);
     expect(parseClientMessage(JSON.stringify({ type: 'signal', data: { foo: 1 } })).ok).toBe(false);
   });
@@ -111,5 +113,41 @@ describe('misc schemas', () => {
       }).success,
     ).toBe(true);
     expect(rtcConfigSchema.safeParse({ iceServers: [{ urls: 'stun:x' }] }).success).toBe(true);
+  });
+});
+
+describe('api schemas', () => {
+  const base = {
+    localRecordingId: 'rec_123',
+    senderDeviceId: 'dev_456',
+    title: '  Demo  ',
+    durationMs: 1000,
+    sizeBytes: 10,
+    mime: 'video/mp4',
+  };
+
+  it('accepts a minimal link and applies defaults', () => {
+    const v = createLinkSchema.parse(base);
+    expect(v).toMatchObject({ title: 'Demo', allowDownload: true, keepSharing: true });
+  });
+
+  it('only accepts small JPEG data URLs as thumbnails', () => {
+    expect(
+      createLinkSchema.safeParse({ ...base, thumbnail: 'data:image/jpeg;base64,AAAA' }).success,
+    ).toBe(true);
+    expect(
+      createLinkSchema.safeParse({ ...base, thumbnail: 'data:image/png;base64,AAAA' }).success,
+    ).toBe(false);
+    expect(createLinkSchema.safeParse({ ...base, thumbnail: 'javascript:alert(1)' }).success).toBe(
+      false,
+    );
+    const huge = 'data:image/jpeg;base64,' + 'A'.repeat(60_000);
+    expect(createLinkSchema.safeParse({ ...base, thumbnail: huge }).success).toBe(false);
+  });
+
+  it('rejects unsafe recording ids and empty updates', () => {
+    expect(createLinkSchema.safeParse({ ...base, localRecordingId: '../x' }).success).toBe(false);
+    expect(updateLinkSchema.safeParse({}).success).toBe(false);
+    expect(updateLinkSchema.safeParse({ expiresAt: null }).success).toBe(true);
   });
 });

@@ -1,16 +1,33 @@
+import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { RtcConfig } from '@cuecast/protocol';
+import { GoogleIdTokenVerifier, type GoogleVerifier } from './auth/google';
+import { authRoutes } from './auth/routes';
+import { TokenService } from './auth/tokens';
+import { connectDatabase, type Database } from './db/mongo';
 import type { Env } from './env';
-import { attachSignaling } from './signaling/ws';
+import { HttpError, sendError, type Ctx } from './http';
+import { linkRoutes } from './links/routes';
+import { dbLinkAccess } from './signaling/access';
 import type { SignalingHub } from './signaling/hub';
+import { attachSignaling } from './signaling/ws';
 
 export interface App {
   app: FastifyInstance;
   hub: SignalingHub;
+  db: Database;
 }
 
-export async function buildApp(env: Env): Promise<App> {
+export interface Deps {
+  db?: Database;
+  google?: GoogleVerifier;
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export async function buildApp(env: Env, deps: Deps = {}): Promise<App> {
+  const db = deps.db ?? (await connectDatabase(env.MONGODB_URL, env.MONGODB_DB));
   const app = Fastify({
     logger:
       env.NODE_ENV === 'test' ? false : { level: env.NODE_ENV === 'production' ? 'info' : 'debug' },
@@ -18,15 +35,60 @@ export async function buildApp(env: Env): Promise<App> {
     bodyLimit: 256 * 1024,
   });
 
-  await app.register(cors, {
-    origin: env.WEB_ORIGINS,
-    credentials: true,
+  // Bodyless POSTs (refresh, logout, revoke) often still send a JSON content type. Treat an empty
+  // body as {} instead of failing with 400.
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const text = typeof body === 'string' ? body : body.toString('utf8');
+    if (!text.trim()) return done(null, {});
+    try {
+      done(null, JSON.parse(text));
+    } catch {
+      done(Object.assign(new Error('Invalid JSON body'), { statusCode: 400 }), undefined);
+    }
+  });
+
+  await app.register(cookie);
+  await app.register(cors, { origin: env.ALLOWED_ORIGINS, credentials: true });
+
+  const allowed = new Set(env.ALLOWED_ORIGINS);
+  // CSRF: cookies are SameSite=Lax, and on top of that any state-changing request that carries an
+  // Origin must come from our own web app or extension.
+  app.addHook('onRequest', async (req, reply) => {
+    if (SAFE_METHODS.has(req.method)) return;
+    const origin = req.headers.origin;
+    if (origin && !allowed.has(origin)) {
+      return reply.status(403).send({ error: 'forbidden-origin', message: 'Origin not allowed' });
+    }
   });
 
   app.addHook('onSend', async (_req, reply) => {
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
   });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HttpError) return sendError(reply, err);
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status < 500) {
+      return reply.status(status).send({ error: 'bad-request', message: (err as Error).message });
+    }
+    req.log.error({ err }, 'request failed');
+    return reply.status(500).send({ error: 'internal', message: 'Something went wrong' });
+  });
+
+  const tokens = new TokenService(env.JWT_SECRET);
+  let hub: SignalingHub | null = null;
+  const ctx: Ctx = {
+    env,
+    m: db.m,
+    tokens,
+    google: deps.google ?? new GoogleIdTokenVerifier(env.GOOGLE_CLIENT_IDS),
+    hub: () => {
+      if (!hub) throw new Error('signaling not ready');
+      return hub;
+    },
+  };
 
   app.get('/health', async () => ({ ok: true }));
 
@@ -36,8 +98,29 @@ export async function buildApp(env: Env): Promise<App> {
     return { iceServers: env.ICE_SERVERS };
   });
 
-  const signaling = attachSignaling(app.server, env, app.log);
-  app.addHook('onClose', async () => signaling.close());
+  authRoutes(app, ctx);
+  linkRoutes(app, ctx);
 
-  return { app, hub: signaling.hub };
+  // Production bundles replace CUECAST_STRIP_TEST_AUTH with "1", so this branch and the module it
+  // imports are removed at build time. In dev and tests it still needs AUTH_TEST_LOGIN=1.
+  if (
+    process.env.CUECAST_STRIP_TEST_AUTH !== '1' &&
+    env.AUTH_TEST_LOGIN &&
+    env.NODE_ENV !== 'production'
+  ) {
+    const { testLoginRoutes } = await import('./auth/test-login');
+    testLoginRoutes(app, ctx);
+    app.log.warn(
+      'AUTH_TEST_LOGIN is on: /auth/test-login accepts any email. Never enable this in production.',
+    );
+  }
+
+  const signaling = attachSignaling(app.server, env, dbLinkAccess(db.m, tokens), app.log);
+  hub = signaling.hub;
+  app.addHook('onClose', async () => {
+    signaling.close();
+    if (!deps.db) await db.close();
+  });
+
+  return { app, hub, db };
 }

@@ -14,30 +14,74 @@ const iceServersFromEnv = z
     }
   });
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  HOST: z.string().default('0.0.0.0'),
-  PORT: z.coerce.number().int().positive().default(4000),
-  WEB_ORIGINS: z
-    .string()
-    .default('http://localhost:3000')
-    .transform((s) =>
-      s
-        .split(',')
-        .map((o) => o.trim())
-        .filter(Boolean),
-    ),
-  ICE_SERVERS: iceServersFromEnv,
-  MAX_VIEWERS_PER_LINK: z.coerce.number().int().positive().default(20),
-  JOIN_RATE_PER_MINUTE: z.coerce.number().int().positive().default(30),
-});
+const csv = z
+  .string()
+  .default('')
+  .transform((s) =>
+    s
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
+  );
+
+const bool = z
+  .enum(['0', '1', 'true', 'false', ''])
+  .default('')
+  .transform((v) => v === '1' || v === 'true');
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    HOST: z.string().default('0.0.0.0'),
+    PORT: z.coerce.number().int().positive().default(4000),
+
+    /** Public URL of the web app. Share links are built from it. */
+    WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
+    /** Extra origins allowed for CORS and WebSockets, e.g. chrome-extension://<id>. */
+    EXTRA_ORIGINS: csv,
+
+    MONGODB_URL: z.string().default('mongodb://localhost:27017'),
+    MONGODB_DB: z.string().default('cuecast'),
+
+    /** HS256 secret for access tokens. */
+    JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+    /** OAuth client IDs whose Google ID tokens we accept (web, extension). */
+    GOOGLE_CLIENT_IDS: csv,
+
+    /** Path prefix the browser uses to reach the API. "/api" when proxied through the web app. */
+    COOKIE_PATH_PREFIX: z.string().default(''),
+    /** Parent domain for cookies in production, e.g. ".cuecast.app". Unset for host-only cookies. */
+    COOKIE_DOMAIN: z.string().optional(),
+    COOKIE_SECURE: bool,
+
+    ICE_SERVERS: iceServersFromEnv,
+    MAX_VIEWERS_PER_LINK: z.coerce.number().int().positive().default(20),
+    JOIN_RATE_PER_MINUTE: z.coerce.number().int().positive().default(30),
+
+    /** Enables POST /auth/test-login. Never allowed in production. */
+    AUTH_TEST_LOGIN: bool,
+  })
+  .transform((e) => ({ ...e, ALLOWED_ORIGINS: [new URL(e.WEB_ORIGIN).origin, ...e.EXTRA_ORIGINS] }))
+  .superRefine((e, ctx) => {
+    if (e.NODE_ENV === 'production' && e.AUTH_TEST_LOGIN) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'AUTH_TEST_LOGIN must not be enabled in production',
+      });
+    }
+    if (e.NODE_ENV === 'production' && !e.COOKIE_SECURE) {
+      ctx.addIssue({ code: 'custom', message: 'COOKIE_SECURE must be enabled in production' });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
   const parsed = envSchema.safeParse(source);
   if (!parsed.success) {
-    const details = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n');
+    const details = parsed.error.issues
+      .map((i) => `${i.path.join('.') || 'env'}: ${i.message}`)
+      .join('\n');
     throw new Error(`Invalid environment:\n${details}`);
   }
   return parsed.data;
