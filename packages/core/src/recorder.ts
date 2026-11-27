@@ -73,6 +73,11 @@ export class ScreenRecorder {
     return this.markers;
   }
 
+  /** True when the current recording asked for the mic and the user blocked it. */
+  get micWasBlocked(): boolean {
+    return this.micBlocked;
+  }
+
   /**
    * Prompts for a surface and starts recording.
    * Rejects with a DOMException named NotAllowedError / AbortError when the user cancels the picker.

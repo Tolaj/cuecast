@@ -1,0 +1,381 @@
+'use client';
+
+import {
+  ViewerClient,
+  extFor,
+  formatBytes,
+  formatDuration,
+  safeFilename,
+  type ViewerState,
+} from '@cuecast/core';
+import {
+  BlockedIcon,
+  Button,
+  CheckIcon,
+  ClockIcon,
+  DownloadIcon,
+  LockIcon,
+  ProgressBar,
+  PulseLineIcon,
+  Spinner,
+  cx,
+} from '@cuecast/ui';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { WS_URL, getRtcConfig } from '@/lib/config';
+import { e2eEnabled, sha256Hex } from '@/lib/test-hooks';
+import { ViewerHeader } from './AppHeader';
+import { Player } from './Player';
+
+export function ViewerApp({ slug }: { slug: string }) {
+  const [state, setState] = useState<ViewerState>({ kind: 'connecting' });
+  const clientRef = useRef<ViewerClient | null>(null);
+
+  useEffect(() => {
+    const client = new ViewerClient({ wsUrl: WS_URL, slug, getRtcConfig, onState: setState });
+    clientRef.current = client;
+    client.start();
+    return () => client.stop();
+  }, [slug]);
+
+  // Lets e2e tests compare the received file with the original without copying it out.
+  useEffect(() => {
+    if (state.kind !== 'ready' || !e2eEnabled()) return;
+    const { blob, meta, complete } = state.file;
+    void sha256Hex(blob).then((sha256) => {
+      (window as unknown as { __cuecastReceived: unknown }).__cuecastReceived = {
+        sha256,
+        size: blob.size,
+        expected: meta.size,
+        complete,
+      };
+    });
+  }, [state]);
+
+  useEffect(() => {
+    if (state.kind === 'receiving' || state.kind === 'ready') {
+      const meta = state.kind === 'ready' ? state.file.meta : state.meta;
+      document.title = `${meta.name} · Cuecast`;
+    }
+  }, [state]);
+
+  return (
+    <>
+      <ViewerHeader />
+      <main className="mx-auto max-w-[1120px] px-6 py-10">
+        {state.kind === 'ready' ? (
+          <Ready state={state} />
+        ) : (
+          <Waiting state={state} onRetry={() => clientRef.current?.start()} />
+        )}
+      </main>
+    </>
+  );
+}
+
+function Waiting({
+  state,
+  onRetry,
+}: {
+  state: Exclude<ViewerState, { kind: 'ready' }>;
+  onRetry: () => void;
+}) {
+  const meta = state.kind === 'receiving' ? state.meta : null;
+
+  return (
+    <div className="mx-auto max-w-[880px]" data-testid="viewer" data-state={state.kind}>
+      <p className="text-sm text-muted">Shared with you</p>
+      <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+        {meta?.name ?? 'Shared recording'}
+      </h1>
+      {meta && (
+        <p className="mt-2 font-mono text-sm text-faint">
+          {formatDuration(meta.durationMs)} · {formatBytes(meta.size)}
+          {meta.markers.length ? ` · ${meta.markers.length} chapters` : ''}
+        </p>
+      )}
+      <div className="relative mt-8 overflow-hidden rounded-card border border-line">
+        <div
+          className={cx(
+            'thumb-placeholder aspect-video',
+            (state.kind === 'offline' || state.kind === 'sender-left') && 'opacity-60 grayscale',
+          )}
+        />
+        <div className="absolute inset-0 grid place-items-center bg-bg/70 p-4">
+          <StatusCard state={state} onRetry={onRetry} />
+        </div>
+      </div>
+      <PrivacyNote />
+    </div>
+  );
+}
+
+function useCountdown(ms: number | null, key: unknown): number | null {
+  const [left, setLeft] = useState<number | null>(ms);
+  useEffect(() => {
+    if (ms === null) return setLeft(null);
+    const until = Date.now() + ms;
+    setLeft(ms);
+    const id = setInterval(() => setLeft(Math.max(0, until - Date.now())), 250);
+    return () => clearInterval(id);
+  }, [ms, key]);
+  return left;
+}
+
+function StatusCard({
+  state,
+  onRetry,
+}: {
+  state: Exclude<ViewerState, { kind: 'ready' }>;
+  onRetry: () => void;
+}) {
+  const retryMs =
+    state.kind === 'offline' || state.kind === 'sender-left'
+      ? state.retryInMs
+      : state.kind === 'refused'
+        ? state.retryInMs
+        : null;
+  const left = useCountdown(retryMs, state);
+  const countdown =
+    left !== null ? (
+      <p className="mt-6 inline-flex items-center gap-2 rounded-full bg-raised px-3 py-1.5 font-mono text-xs text-muted">
+        <Spinner />
+        Checking again in {Math.ceil(left / 1000)} s
+      </p>
+    ) : null;
+
+  switch (state.kind) {
+    case 'connecting':
+    case 'negotiating':
+      return (
+        <Panel role="status">
+          <div className="flex items-center gap-3 text-sm font-medium">
+            <Spinner />
+            {state.kind === 'connecting' ? 'Reaching the sender…' : 'Opening a direct connection…'}
+          </div>
+          <Steps done={state.kind === 'negotiating' ? 1 : 0} />
+        </Panel>
+      );
+    case 'receiving': {
+      const pct = state.meta.size ? (state.received / state.meta.size) * 100 : 0;
+      return (
+        <Panel role="status">
+          <div className="flex items-center justify-between text-sm">
+            <span className="font-medium">Receiving from the sender</span>
+            <span className="font-mono text-muted">{pct.toFixed(0)}%</span>
+          </div>
+          <div className="mt-3">
+            <ProgressBar value={pct} label="Download progress" />
+          </div>
+          <p className="mt-2 font-mono text-xs text-muted" data-testid="progress">
+            {formatBytes(state.received)} of {formatBytes(state.meta.size)}
+          </p>
+          <Steps done={2} />
+        </Panel>
+      );
+    }
+    case 'offline':
+    case 'sender-left':
+      return (
+        <Panel role="status" center>
+          <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-warn-soft">
+            <span className="h-3 w-3 animate-rec-pulse rounded-full bg-warn" />
+          </div>
+          <h2 className="mt-5 text-lg font-semibold">
+            {state.kind === 'offline' ? 'Waiting for the sender' : 'The sender went offline'}
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            {state.kind === 'offline'
+              ? "This recording lives on the sender's computer, not on a server. It can only be sent while they have Cuecast open. Leave this page open and it will start on its own."
+              : "The sender closed Cuecast before the video finished. Leave this page open and we'll start again when they're back."}
+          </p>
+          {countdown}
+        </Panel>
+      );
+    case 'refused':
+      return <Refused reason={state.reason}>{countdown}</Refused>;
+    case 'failed':
+      return (
+        <Panel role="alert" center>
+          <Icon tone="danger">
+            <PulseLineIcon width={20} height={20} />
+          </Icon>
+          <h2 className="mt-5 text-lg font-semibold">Couldn&apos;t connect to the sender</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            The sender is online, but a direct connection between your networks couldn&apos;t be
+            opened. This usually means a strict firewall or VPN on one side. Try a different
+            network, or turn off the VPN.
+          </p>
+          <Button variant="ink" className="mt-6" onClick={onRetry}>
+            Try again
+          </Button>
+        </Panel>
+      );
+  }
+}
+
+function Refused({
+  reason,
+  children,
+}: {
+  reason: 'revoked' | 'expired' | 'full' | 'not-found';
+  children: ReactNode;
+}) {
+  const copy = {
+    revoked: {
+      icon: <BlockedIcon width={20} height={20} />,
+      title: 'This link was turned off',
+      body: "The sender revoked it, so the video can't be sent anymore. If you still need it, ask them for a new link.",
+    },
+    expired: {
+      icon: <ClockIcon width={20} height={20} />,
+      title: 'This link has expired',
+      body: 'The sender set it to stop working after a while. Ask them to share it again if you need it.',
+    },
+    'not-found': {
+      icon: <span className="font-mono text-sm">?</span>,
+      title: "We can't find this link",
+      body: 'Check that you copied the whole address.',
+    },
+    full: {
+      icon: <span className="h-2.5 w-2.5 rounded-full bg-warn" />,
+      title: 'Lots of people are watching',
+      body: 'The sender can only serve a limited number of viewers at once. A spot usually opens within a minute.',
+    },
+  }[reason];
+  return (
+    <Panel role="alert" center>
+      <Icon>{copy.icon}</Icon>
+      <h2 className="mt-5 text-lg font-semibold" data-testid="refused-title">
+        {copy.title}
+      </h2>
+      <p className="mt-2 text-sm leading-relaxed text-muted">{copy.body}</p>
+      {children}
+    </Panel>
+  );
+}
+
+function Ready({ state }: { state: Extract<ViewerState, { kind: 'ready' }> }) {
+  const { blob, meta } = state.file;
+  const downloadUrl = useMemo(() => URL.createObjectURL(blob), [blob]);
+  useEffect(() => () => URL.revokeObjectURL(downloadUrl), [downloadUrl]);
+
+  return (
+    <div data-testid="viewer" data-state="ready">
+      <div className="overflow-hidden rounded-card border border-line bg-surface">
+        <Player blob={blob} markers={meta.markers} durationMs={meta.durationMs} />
+      </div>
+      <div className="mt-6 flex flex-wrap items-start justify-between gap-6">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{meta.name}</h1>
+          <p className="mt-1.5 font-mono text-sm text-faint">
+            {formatDuration(meta.durationMs)} · {formatBytes(blob.size)} · recorded{' '}
+            {new Date(meta.createdAt).toLocaleDateString([], {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            })}
+          </p>
+        </div>
+        {meta.allowDownload ? (
+          <a
+            href={downloadUrl}
+            download={`${safeFilename(meta.name)}.${extFor(meta.mime)}`}
+            className="inline-flex items-center gap-2 rounded-ctl bg-ink px-4 py-2.5 text-sm font-medium text-bg hover:opacity-90"
+          >
+            <DownloadIcon />
+            Download {extFor(meta.mime).toUpperCase()}
+          </a>
+        ) : (
+          <p className="max-w-xs text-right text-xs leading-relaxed text-muted">
+            The sender turned off downloads. This discourages saving but can&apos;t prevent it.
+          </p>
+        )}
+      </div>
+      {!state.file.complete && (
+        <p role="alert" className="mt-4 text-sm text-warn">
+          The file arrived incomplete. It may not play to the end. Reload to try again.
+        </p>
+      )}
+      <p className="mt-6 flex items-center gap-2 text-sm text-muted">
+        <CheckIcon className="text-ok" />
+        Received directly from the sender&apos;s device. It was never uploaded.
+      </p>
+    </div>
+  );
+}
+
+function Panel({
+  children,
+  center,
+  role,
+}: {
+  children: ReactNode;
+  center?: boolean;
+  role: 'status' | 'alert';
+}) {
+  return (
+    <div
+      role={role}
+      aria-live="polite"
+      className={cx(
+        'w-full max-w-[460px] rounded-card border border-line bg-surface p-7 shadow-xl shadow-black/5',
+        center && 'text-center',
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Icon({ children, tone }: { children: ReactNode; tone?: 'danger' }) {
+  return (
+    <div
+      className={cx(
+        'mx-auto grid h-11 w-11 place-items-center rounded-full bg-raised',
+        tone === 'danger' ? 'text-danger' : 'text-muted',
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Steps({ done }: { done: number }) {
+  const steps = ['Found the sender', 'Opened a direct connection', 'Receiving the video'];
+  return (
+    <ol className="mt-5 space-y-2.5 text-left text-sm">
+      {steps.map((s, i) => (
+        <li
+          key={s}
+          className={cx(
+            'flex items-center gap-3',
+            i < done ? 'text-muted' : i === done ? 'font-medium' : 'text-faint',
+          )}
+        >
+          {i < done ? (
+            <CheckIcon className="text-ok" />
+          ) : (
+            <span className="grid h-4 w-4 place-items-center">
+              <span
+                className={cx(
+                  'h-2 w-2 rounded-full',
+                  i === done ? 'animate-rec-pulse bg-accent' : 'bg-line',
+                )}
+              />
+            </span>
+          )}
+          {s}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function PrivacyNote() {
+  return (
+    <p className="mt-6 flex items-center gap-2 text-sm text-muted">
+      <LockIcon />
+      This video comes straight from the sender&apos;s device. It&apos;s never uploaded to a server.
+    </p>
+  );
+}

@@ -1,0 +1,5 @@
+@import 'tailwindcss';
+@import '@cuecast/ui/theme.css';
+
+/* Shared components live in a workspace package Tailwind wouldn't scan otherwise. */
+@source '../../../../packages/ui/src';

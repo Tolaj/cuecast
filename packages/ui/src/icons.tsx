@@ -1,0 +1,106 @@
+import type { SVGProps } from 'react';
+
+type IconProps = SVGProps<SVGSVGElement>;
+
+const base = (p: IconProps) => ({
+  width: 16,
+  height: 16,
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.8,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  viewBox: '0 0 24 24',
+  'aria-hidden': true,
+  ...p,
+});
+
+export const TabIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 9h18" />
+  </svg>
+);
+export const WindowIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="4" y="5" width="16" height="12" rx="2" />
+    <path d="M8 21h8" />
+  </svg>
+);
+export const ScreenIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="2" y="4" width="20" height="13" rx="2" />
+    <path d="M12 17v4M8 21h8" />
+  </svg>
+);
+export const MarkerIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M6 3h12v18l-6-4-6 4z" />
+  </svg>
+);
+export const PauseIcon = (p: IconProps) => (
+  <svg {...base({ fill: 'currentColor', stroke: 'none', ...p })}>
+    <rect x="6" y="5" width="4" height="14" rx="1" />
+    <rect x="14" y="5" width="4" height="14" rx="1" />
+  </svg>
+);
+export const PlayIcon = (p: IconProps) => (
+  <svg {...base({ fill: 'currentColor', stroke: 'none', ...p })}>
+    <path d="M7 4l13 8-13 8z" />
+  </svg>
+);
+export const CheckIcon = (p: IconProps) => (
+  <svg {...base({ strokeWidth: 2.5, ...p })}>
+    <path d="M5 12l5 5L20 7" />
+  </svg>
+);
+export const LockIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </svg>
+);
+export const DownloadIcon = (p: IconProps) => (
+  <svg {...base({ strokeWidth: 2, ...p })}>
+    <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
+  </svg>
+);
+export const SearchIcon = (p: IconProps) => (
+  <svg {...base({ strokeWidth: 2, ...p })}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="M20 20l-3.5-3.5" />
+  </svg>
+);
+export const CloseIcon = (p: IconProps) => (
+  <svg {...base({ strokeWidth: 2, ...p })}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);
+export const AlertIcon = (p: IconProps) => (
+  <svg {...base({ strokeWidth: 2, ...p })}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 8v5M12 16h.01" />
+  </svg>
+);
+export const BlockedIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M5.6 5.6l12.8 12.8" />
+  </svg>
+);
+export const ClockIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </svg>
+);
+export const PulseLineIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3 12h4l2-3 3 6 2-3h7" />
+  </svg>
+);
+export const FullscreenIcon = (p: IconProps) => (
+  <svg {...base({ strokeWidth: 2, ...p })}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </svg>
+);
