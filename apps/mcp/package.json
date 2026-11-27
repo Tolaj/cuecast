@@ -1,0 +1,41 @@
+{
+  "name": "cuecast-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Cuecast: let AI agents record your screen, add markers and export videos, locally.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "cuecast-mcp": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "mcp",
+    "screen-recorder",
+    "model-context-protocol",
+    "cuecast"
+  ],
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "tsup",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cuecast/protocol": "workspace:*",
+    "@types/node": "^24.19.4",
+    "@types/ws": "^8.18.2",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15"
+  }
+}
