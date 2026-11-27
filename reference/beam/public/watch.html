@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Beam · Shared recording</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="watch">
+  <header class="topbar">
+    <a class="brand" href="/"><span class="dot"></span>Beam</a>
+  </header>
+
+  <main class="wrap narrow">
+    <section class="card" id="loading">
+      <h1 id="title">Connecting…</h1>
+      <p class="muted" id="status">Reaching the sender's browser.</p>
+      <div class="progress" id="progressWrap" hidden>
+        <div class="bar" id="bar"></div>
+      </div>
+      <p class="muted small" id="progressText"></p>
+    </section>
+
+    <section class="card" id="ready" hidden>
+      <video id="video" controls playsinline></video>
+      <div class="ready-row">
+        <div>
+          <h1 id="readyTitle"></h1>
+          <p class="muted small" id="readyMeta"></p>
+        </div>
+        <a class="btn" id="download">Download</a>
+      </div>
+    </section>
+
+    <p class="footnote">This video came straight from the sender's device. It was never uploaded to a server.</p>
+  </main>
+
+  <script type="module" src="/watch.js"></script>
+</body>
+</html>

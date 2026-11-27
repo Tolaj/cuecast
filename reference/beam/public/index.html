@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Beam · Record and share your screen</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="dot"></span>Beam</div>
+    <div class="tagline">Your recordings stay in your browser. Links send them directly, device to device.</div>
+  </header>
+
+  <main class="wrap">
+    <section class="card recorder" id="recorder">
+      <div id="unsupported" class="notice" hidden>
+        Screen recording isn't supported in this browser. Try Chrome, Edge or Firefox on a computer.
+      </div>
+
+      <div class="rec-idle" id="recIdle">
+        <h1>New recording</h1>
+        <div class="options">
+          <label><input type="checkbox" id="optSystem" checked /> Tab / system audio</label>
+          <label><input type="checkbox" id="optMic" /> Microphone</label>
+        </div>
+        <button class="btn primary big" id="btnStart"><span class="rec-dot"></span>Start recording</button>
+        <p class="hint">You'll choose a tab, window or your whole screen.</p>
+      </div>
+
+      <div class="rec-live" id="recLive" hidden>
+        <div class="live-row">
+          <span class="live-badge" id="liveBadge"><span class="rec-dot pulse"></span>REC</span>
+          <span class="timer" id="timer">0:00</span>
+        </div>
+        <div class="live-actions">
+          <button class="btn" id="btnPause">Pause</button>
+          <button class="btn danger" id="btnStop">Stop and save</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="library">
+      <div class="lib-head">
+        <h2>Your recordings</h2>
+        <span class="storage" id="storage"></span>
+      </div>
+      <div id="list" class="grid"></div>
+      <p class="empty" id="empty" hidden>No recordings yet. Hit "Start recording" to make your first one.</p>
+    </section>
+  </main>
+
+  <dialog id="player" class="player">
+    <div class="player-head">
+      <strong id="playerTitle"></strong>
+      <button class="icon-btn" id="playerClose" aria-label="Close">✕</button>
+    </div>
+    <video id="playerVideo" controls playsinline></video>
+  </dialog>
+
+  <template id="cardTpl">
+    <article class="rec-card">
+      <button class="thumb" data-act="play" aria-label="Play">
+        <img alt="" />
+        <span class="dur"></span>
+        <span class="play-icon">▶</span>
+      </button>
+      <div class="rec-body">
+        <input class="name" maxlength="100" aria-label="Recording name" />
+        <div class="meta"></div>
+        <div class="actions">
+          <button class="btn small primary" data-act="share">Share link</button>
+          <button class="btn small" data-act="download">Download</button>
+          <button class="btn small ghost" data-act="delete">Delete</button>
+        </div>
+        <div class="share-panel" hidden>
+          <div class="share-link">
+            <input readonly />
+            <button class="btn small" data-act="copy">Copy</button>
+          </div>
+          <div class="share-status"></div>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

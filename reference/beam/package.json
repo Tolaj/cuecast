@@ -1,0 +1,17 @@
+{
+  "name": "beam",
+  "version": "1.0.0",
+  "description": "Record your screen in the browser, keep it on your device, share it peer-to-peer.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "ws": "^8.23.0"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  }
+}
