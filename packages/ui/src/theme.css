@@ -5,13 +5,13 @@
  */
 
 :root {
-  --bg: rgb(250 250 249);
-  --surface: rgb(255 255 255);
-  --raised: rgb(245 245 244);
-  --line: rgb(231 229 228);
-  --ink: rgb(28 25 23);
-  --muted: rgb(87 83 78);
-  --faint: rgb(120 114 108);
+  --bg: rgb(246 243 238);
+  --surface: rgb(255 253 250);
+  --raised: rgb(237 232 224);
+  --line: rgb(225 218 208);
+  --ink: rgb(31 25 21);
+  --muted: rgb(96 87 78);
+  --faint: rgb(116 106 96);
   /* Darker than the logo coral (#EA4825) so white text on it meets WCAG AA (5.2:1). */
   --accent: rgb(200 55 22);
   --accent-ink: rgb(255 255 255);
@@ -25,13 +25,13 @@
 }
 
 :root.dark {
-  --bg: rgb(14 13 12);
-  --surface: rgb(24 23 21);
-  --raised: rgb(34 32 30);
-  --line: rgb(52 49 46);
-  --ink: rgb(245 244 242);
-  --muted: rgb(176 170 164);
-  --faint: rgb(138 132 126);
+  --bg: rgb(19 17 15);
+  --surface: rgb(29 26 23);
+  --raised: rgb(41 37 33);
+  --line: rgb(55 50 45);
+  --ink: rgb(245 240 233);
+  --muted: rgb(180 170 159);
+  --faint: rgb(142 133 123);
   --accent: rgb(255 99 64);
   --accent-ink: rgb(20 10 6);
   --accent-soft: rgb(58 26 18);
@@ -45,13 +45,13 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
-    --bg: rgb(14 13 12);
-    --surface: rgb(24 23 21);
-    --raised: rgb(34 32 30);
-    --line: rgb(52 49 46);
-    --ink: rgb(245 244 242);
-    --muted: rgb(176 170 164);
-    --faint: rgb(138 132 126);
+    --bg: rgb(19 17 15);
+    --surface: rgb(29 26 23);
+    --raised: rgb(41 37 33);
+    --line: rgb(55 50 45);
+    --ink: rgb(245 240 233);
+    --muted: rgb(180 170 159);
+    --faint: rgb(142 133 123);
     --accent: rgb(255 99 64);
     --accent-ink: rgb(20 10 6);
     --accent-soft: rgb(58 26 18);
@@ -80,10 +80,11 @@
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
-  --radius-card: 12px;
-  --radius-ctl: 10px;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  --radius-card: 22px;
+  --radius-ctl: 14px;
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
@@ -91,6 +92,13 @@
     background: var(--bg);
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
   }
   :focus-visible {
     outline: 2px solid var(--accent);

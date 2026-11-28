@@ -1,17 +1,13 @@
 import { DEFAULT_OG_IMAGE } from '@/lib/og';
 import type { Metadata, Viewport } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { Funnel_Display, Funnel_Sans } from 'next/font/google';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
 import './globals.css';
 
 // next/font downloads these at build time and serves them from our origin. No runtime third-party requests.
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' });
-const mono = JetBrains_Mono({
-  subsets: ['latin'],
-  variable: '--font-jetbrains-mono',
-  display: 'swap',
-});
+const body = Funnel_Sans({ subsets: ['latin'], variable: '--font-body', display: 'swap' });
+const heading = Funnel_Display({ subsets: ['latin'], variable: '--font-heading', display: 'swap' });
 
 export const metadata: Metadata = {
   // Absolute URLs for Open Graph images on shared links.
@@ -25,8 +21,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#fafaf9' },
-    { media: '(prefers-color-scheme: dark)', color: '#0e0d0c' },
+    { media: '(prefers-color-scheme: light)', color: '#f6f3ee' },
+    { media: '(prefers-color-scheme: dark)', color: '#13110f' },
   ],
 };
 
@@ -34,7 +30,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Nonce-based CSP (src/proxy.ts) needs every page rendered per request.
   await connection();
   return (
-    <html lang="en" className={`${inter.variable} ${mono.variable}`}>
+    <html lang="en" className={`${body.variable} ${heading.variable}`}>
       <body className="min-h-screen bg-bg font-sans text-ink">{children}</body>
     </html>
   );

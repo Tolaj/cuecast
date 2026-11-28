@@ -8,17 +8,17 @@ type Variant = 'primary' | 'ink' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg';
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-accent text-accent-ink hover:opacity-90 font-semibold',
-  ink: 'bg-ink text-bg hover:opacity-90 font-medium',
-  secondary: 'border border-line bg-surface hover:bg-raised font-medium',
+  primary: 'bg-accent text-accent-ink hover:brightness-110 font-semibold',
+  ink: 'bg-ink text-bg hover:opacity-85 font-medium',
+  secondary: 'bg-raised text-ink hover:bg-line font-medium',
   ghost: 'text-muted hover:bg-raised hover:text-ink font-medium',
-  danger: 'border border-danger/40 text-danger hover:bg-danger/5 font-medium',
+  danger: 'bg-danger/10 text-danger hover:bg-danger/15 font-medium',
 };
 
 const SIZES: Record<Size, string> = {
-  sm: 'rounded-lg px-2.5 py-1.5 text-xs gap-1.5',
-  md: 'rounded-ctl px-4 py-2 text-sm gap-2',
-  lg: 'rounded-ctl px-6 py-3.5 text-[15px] gap-3',
+  sm: 'h-8 px-3.5 text-[13px] gap-1.5',
+  md: 'h-10 px-5 text-sm gap-2',
+  lg: 'h-14 px-7 text-base gap-3',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -37,7 +37,7 @@ export function Button({
     <button
       type={type}
       className={cx(
-        'inline-flex items-center justify-center whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center whitespace-nowrap rounded-full transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50',
         VARIANTS[variant],
         SIZES[size],
         className,
@@ -67,7 +67,7 @@ export function Switch({ checked, onChange, label, disabled, className }: Switch
       onClick={() => onChange(!checked)}
       className={cx(
         'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
-        checked ? 'bg-ink' : 'bg-line',
+        checked ? 'bg-accent' : 'bg-line',
         className,
       )}
     >
@@ -123,7 +123,7 @@ export function Chip({
   return (
     <span
       className={cx(
-        'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium',
+        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium',
         CHIP[tone],
       )}
     >
@@ -154,16 +154,12 @@ export function ProgressBar({ value, label }: { value: number; label: string }) 
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="rounded border border-line px-1.5 font-mono text-[11px] text-muted">
-      {children}
-    </kbd>
+    <kbd className="rounded-md bg-raised px-1.5 text-[11px] font-medium text-muted">{children}</kbd>
   );
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return (
-    <div className={cx('rounded-card border border-line bg-surface', className)}>{children}</div>
-  );
+  return <div className={cx('rounded-card bg-surface', className)}>{children}</div>;
 }
 
 export function Spinner({ className }: { className?: string }) {
