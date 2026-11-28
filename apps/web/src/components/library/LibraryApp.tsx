@@ -48,15 +48,11 @@ export function LibraryApp() {
           {live ? (
             <>
               {recorder.agent && <AgentBanner agent={recorder.agent} />}
-              <div className="on-black">
-                <LiveRecorder recorder={recorder} />
-              </div>
+              <LiveRecorder recorder={recorder} />
             </>
           ) : (
             <>
-              <div className="on-black rounded-[28px] bg-bg md:rounded-full">
-                <IdleRecorder recorder={recorder} />
-              </div>
+              <IdleRecorder recorder={recorder} />
               <AskAgent />
             </>
           )}
@@ -134,20 +130,20 @@ function Stats({ wide = false }: { wide?: boolean }) {
       aria-label="Right now"
       data-testid="live-strip"
       className={cx(
-        'on-black grid flex-[1_1_420px] grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line',
+        'grid flex-[1_1_420px] grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line',
         wide && 'sm:grid-cols-4',
       )}
     >
       {stats.map((s) => (
-        <li key={s.label} className="flex flex-col justify-end bg-bg px-6 py-5">
+        <li key={s.label} className="flex flex-col gap-2 bg-surface px-6 py-5">
+          <p className="text-sm text-muted first-letter:uppercase">{s.label}</p>
           {s.value === null ? (
             <Skeleton className="h-9 w-24" />
           ) : (
-            <p className="text-[34px] font-bold leading-tight tracking-[-0.04em] tabular-nums">
+            <p className="text-[32px] font-bold leading-none tracking-[-0.04em] tabular-nums">
               {s.value}
             </p>
           )}
-          <p className="text-muted">{s.label}</p>
         </li>
       ))}
     </ul>

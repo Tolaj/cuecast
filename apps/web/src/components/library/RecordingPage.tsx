@@ -86,47 +86,53 @@ function Recording({ rec }: { rec: StoredRecording }) {
   return (
     <>
       <Hero header={<AppHeader breadcrumb={rec.name} />}>
-        <div id="main" tabIndex={-1} className="flex flex-col gap-6 pt-2 outline-none">
-          <div className="flex flex-wrap items-stretch gap-5">
-            <Player
-              playback={playback}
-              blob={rec.blob}
-              markers={rec.markers}
-              durationMs={rec.durationMs}
-              className="min-w-0 flex-[999_1_640px] self-start"
+        <div
+          id="main"
+          tabIndex={-1}
+          className="flex flex-wrap items-end justify-between gap-4 pb-1 pt-4 outline-none"
+        >
+          <div className="min-w-[min(100%,320px)] flex-1">
+            <h1 className="sr-only">{rec.name}</h1>
+            <input
+              ref={nameRef}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={async () => setName(await rename(rec, link, name))}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+              maxLength={200}
+              aria-label="Recording name"
+              className="-mx-1 w-full rounded-md bg-transparent px-1 text-2xl font-bold tracking-[-0.045em] text-ellipsis sm:text-[40px]"
             />
-            <ChapterCard rec={rec} currentMs={playback.currentMs} onSeek={playback.seek} />
+            <p className="mt-1 text-muted">
+              {new Date(rec.createdAt).toLocaleString([], {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              })}{' '}
+              · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)}
+            </p>
           </div>
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="min-w-[min(100%,320px)] flex-1">
-              <h1 className="sr-only">{rec.name}</h1>
-              <input
-                ref={nameRef}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onBlur={async () => setName(await rename(rec, link, name))}
-                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                maxLength={200}
-                aria-label="Recording name"
-                className="-mx-1 w-full rounded-md bg-transparent px-1 text-2xl font-bold tracking-[-0.045em] text-ellipsis sm:text-[40px]"
-              />
-              <p className="mt-1 text-muted">
-                {new Date(rec.createdAt).toLocaleString([], {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                })}{' '}
-                · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button onClick={() => nameRef.current?.select()}>Rename</Button>
-              <Button onClick={() => download(rec)}>Download</Button>
-            </div>
+          <div className="flex gap-2">
+            <Button onClick={() => nameRef.current?.select()}>Rename</Button>
+            <Button onClick={() => download(rec)}>Download</Button>
           </div>
         </div>
       </Hero>
 
-      <main className="mx-auto flex max-w-[1248px] flex-wrap items-start gap-5 px-6 pb-16 pt-6">
+      <section
+        aria-label="Player"
+        className="mx-auto flex max-w-[1248px] flex-wrap items-stretch gap-5 px-6 pt-8"
+      >
+        <Player
+          playback={playback}
+          blob={rec.blob}
+          markers={rec.markers}
+          durationMs={rec.durationMs}
+          className="min-w-0 flex-[999_1_640px] self-start"
+        />
+        <ChapterCard rec={rec} currentMs={playback.currentMs} onSeek={playback.seek} />
+      </section>
+
+      <main className="mx-auto flex max-w-[1248px] flex-wrap items-start gap-5 px-6 pb-16 pt-5">
         <SharePanel rec={rec} />
         <OtherRecordings currentId={rec.id} />
       </main>
@@ -149,7 +155,7 @@ function ChapterCard({
   return (
     <section
       aria-labelledby="chapters-title"
-      className="on-white flex min-w-0 flex-[1_1_300px] flex-col gap-1.5 rounded-[20px] bg-surface p-5"
+      className="flex min-w-0 flex-[1_1_300px] flex-col gap-1.5 rounded-card border border-line bg-surface p-5"
     >
       <h2 id="chapters-title" className="px-1 pb-2 text-lg font-bold">
         Chapters
@@ -311,7 +317,7 @@ function OtherRecordings({ currentId }: { currentId: string }) {
   return (
     <nav
       aria-label="Your recordings"
-      className="on-black flex min-w-0 flex-[1_1_320px] flex-col gap-2.5 rounded-card bg-surface p-[18px]"
+      className="flex min-w-0 flex-[1_1_320px] flex-col gap-2.5 rounded-card border border-line bg-surface p-[18px]"
     >
       <div className="flex items-baseline justify-between px-1">
         <h2 className="text-base font-semibold tracking-normal">Your recordings</h2>
@@ -341,7 +347,7 @@ function OtherRecordings({ currentId }: { currentId: string }) {
                 aria-current={current ? 'page' : undefined}
                 className={cx(
                   'flex items-center gap-3 rounded-[14px] border p-2',
-                  current ? 'border-ink' : 'border-transparent hover:bg-raised',
+                  current ? 'border-line bg-raised' : 'border-transparent hover:bg-raised',
                 )}
               >
                 <span className="relative h-[47px] w-[84px] shrink-0 overflow-hidden rounded-lg thumb-placeholder">
