@@ -104,3 +104,11 @@ export const FullscreenIcon = (p: IconProps) => (
     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
   </svg>
 );
+/** A command prompt: stands for AI agents, which reach Cuecast from the terminal over MCP. */
+export const AgentIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <path d="m7.5 10 2.5 2-2.5 2" />
+    <path d="M12.5 15h4" />
+  </svg>
+);

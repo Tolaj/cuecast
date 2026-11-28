@@ -13,7 +13,7 @@ import {
   type StoredRecording,
 } from '@cuecast/core';
 import type { Link, Me } from '@cuecast/protocol';
-import { Button, Chip, CloseIcon, Logo, ProgressBar, SkipLink, cx } from '@cuecast/ui';
+import { Button, Chip, CloseIcon, Logo, ProgressBar, SkipLink, cx, AgentIcon } from '@cuecast/ui';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN, WEB_ORIGIN } from '../shared/config';
@@ -66,20 +66,27 @@ function Library() {
           <Logo height={30} />
           <span className="text-[13px] font-medium text-muted">Extension</span>
           <div className="ml-auto flex items-center gap-3">
-            {state.bridge !== 'unpaired' && (
-              <span
-                className={cx(
-                  'hidden text-[13px] font-medium sm:inline',
-                  state.bridge === 'connected' ? 'text-ok' : 'text-muted',
-                )}
-              >
-                {state.bridge === 'connected'
-                  ? 'Agent connected'
+            <span
+              className={cx(
+                'hidden h-10 items-center gap-2 rounded-full pl-3.5 pr-4 text-[13px] font-medium sm:inline-flex',
+                state.bridge === 'connected'
+                  ? 'bg-ok-soft text-ok'
                   : state.bridge === 'bad-token'
-                    ? 'Pair your agent again'
-                    : 'Agent offline'}
-              </span>
-            )}
+                    ? 'bg-warn-soft text-warn'
+                    : 'bg-raised text-muted',
+              )}
+            >
+              <AgentIcon width={17} height={17} />
+              {state.bridge === 'connected'
+                ? 'Agent connected'
+                : state.bridge === 'bad-token'
+                  ? 'Pair agent again'
+                  : state.bridge === 'unpaired'
+                    ? 'No agent paired'
+                    : state.bridge === 'connecting'
+                      ? 'Agent connecting'
+                      : 'Agent offline'}
+            </span>
             <a
               href={WEB_ORIGIN}
               target="_blank"

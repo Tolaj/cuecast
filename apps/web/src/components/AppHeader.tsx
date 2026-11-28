@@ -1,6 +1,6 @@
 'use client';
 
-import { Logo, SkipLink, cx } from '@cuecast/ui';
+import { AgentIcon, Logo, SkipLink, Spinner, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
@@ -74,15 +74,15 @@ export function AppHeader() {
   );
 }
 
-/** Says nothing until an AI agent is paired; then one plain word about it, no badge. */
+/** AI agent connection: always visible, so people can find it and see its state at a glance. */
 function BridgeChip() {
   const { status } = useBridge();
-  if (status === 'unpaired') return null;
-  const copy: Record<Exclude<typeof status, 'unpaired'>, { label: string; tone: string }> = {
-    connected: { label: 'Agent connected', tone: 'text-ok' },
-    connecting: { label: 'Agent connecting…', tone: 'text-muted' },
-    unreachable: { label: 'Agent offline', tone: 'text-muted' },
-    'bad-token': { label: 'Pair your agent again', tone: 'text-warn' },
+  const copy: Record<typeof status, { label: string; style: string; busy?: boolean }> = {
+    unpaired: { label: 'Connect an agent', style: 'bg-raised text-muted hover:text-ink' },
+    connecting: { label: 'Agent connecting', style: 'bg-raised text-muted', busy: true },
+    unreachable: { label: 'Agent offline', style: 'bg-raised text-muted hover:text-ink' },
+    connected: { label: 'Agent connected', style: 'bg-ok-soft text-ok' },
+    'bad-token': { label: 'Pair agent again', style: 'bg-warn-soft text-warn' },
   };
   const c = copy[status];
   return (
@@ -90,8 +90,13 @@ function BridgeChip() {
       href="/settings#agents"
       data-testid="bridge-chip"
       data-status={status}
-      className={cx('hidden text-[13px] font-medium hover:underline sm:inline', c.tone)}
+      title="AI agents like Claude Code can record and share through Cuecast"
+      className={cx(
+        'hidden h-10 items-center gap-2 rounded-full pl-3.5 pr-4 text-[13px] font-medium transition-colors sm:inline-flex',
+        c.style,
+      )}
     >
+      {c.busy ? <Spinner className="h-4 w-4" /> : <AgentIcon width={17} height={17} />}
       {c.label}
     </Link>
   );
