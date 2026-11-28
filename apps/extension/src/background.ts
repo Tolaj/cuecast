@@ -20,6 +20,8 @@ import {
 let creating: Promise<void> | null = null;
 
 async function ensureOffscreen(): Promise<void> {
+  // A document that is still loading already counts as a context but can't answer yet.
+  if (creating) return creating;
   const existing = await chrome.runtime.getContexts({
     contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
   });
@@ -104,7 +106,9 @@ async function getAccessToken(): Promise<string | null> {
     return session.data.accessToken;
   refreshing ??= (async () => {
     const stored = persistedSchema.safeParse((await chrome.storage.local.get('auth')).auth);
-    if (!stored.success || stored.data.refreshTokenExpiresAt < Date.now()) {
+    // Nothing stored: don't clear, or a sign-in finishing right now would be wiped.
+    if (!stored.success) return null;
+    if (stored.data.refreshTokenExpiresAt < Date.now()) {
       await clearTokens();
       return null;
     }
