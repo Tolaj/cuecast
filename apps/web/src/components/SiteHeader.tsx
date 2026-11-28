@@ -143,7 +143,7 @@ export function LandingHeader() {
       </nav>
       <span className="ml-auto flex gap-2.5">
         <Link href="/library" className={cx(pill, 'border border-line bg-surface hover:bg-raised')}>
-          Library
+          Open the app
         </Link>
         <Link href="/settings#agents" className={cx(pill, 'bg-ink text-bg hover:opacity-85')}>
           Connect your agent

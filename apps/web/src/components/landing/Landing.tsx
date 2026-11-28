@@ -45,10 +45,18 @@ export function Landing() {
           >
             <Link
               href="/settings#agents"
-              className="flex h-8 items-center gap-2.5 rounded-full border border-line bg-surface px-3.5 text-[13px] text-muted hover:text-ink"
+              className="group flex h-9 items-center gap-2.5 whitespace-nowrap rounded-full border border-line bg-surface py-1 pl-1 pr-3.5 text-[13px] font-medium sm:gap-3 sm:pr-4 sm:text-sm shadow-[0_1px_2px_rgb(0_0_0/0.04)] hover:border-ink"
             >
-              <span className="font-semibold text-ink">MCP</span>
-              Works with Claude Code, Claude Desktop and Cursor
+              <span className="rounded-full bg-ink px-2.5 py-1 font-mono text-[11.5px] font-semibold text-bg">
+                MCP
+              </span>
+              Give your AI agent a screen recorder
+              <span
+                aria-hidden="true"
+                className="text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+              >
+                →
+              </span>
             </Link>
             <h1 className="bg-gradient-to-b from-ink from-35% to-[#6b6b6b] bg-clip-text pb-1 text-[clamp(44px,6.6vw,88px)] font-bold leading-none tracking-[-0.055em] text-transparent">
               Your agent records
