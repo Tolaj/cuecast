@@ -70,3 +70,26 @@ test('a recording can be discarded, and nothing is saved or offered for recovery
   await expect(app.getByText(/recover/i)).toHaveCount(0);
   await ctx.close();
 });
+
+test('recording controls follow you to other pages', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const target = await ctx.newPage();
+  await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+  const app = await ctx.newPage();
+  await app.goto('/library');
+  await app.getByRole('button', { name: 'Start recording' }).click();
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
+  const mini = app.getByRole('region', { name: 'Recording controls' });
+  // The library has the full recorder, so the mini one stays away there.
+  await expect(mini).toHaveCount(0);
+
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await expect(mini).toBeVisible();
+  await mini.getByRole('button', { name: 'Add marker' }).click();
+  await mini.getByRole('button', { name: 'Pause' }).click();
+  await expect(mini.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await mini.getByRole('button', { name: 'Stop and save' }).click();
+  await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
+  await expect(mini).toHaveCount(0);
+  await ctx.close();
+});
