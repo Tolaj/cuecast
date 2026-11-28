@@ -3,42 +3,78 @@
 import { AgentIcon, Logo, SkipLink, Spinner, cx } from '@cuecast/ui';
 import Link, { useLinkStatus } from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useBridge } from '@/lib/bridge-client';
 import { signOut, useSession } from '@/lib/session';
 import { SignInDialog } from './SignInDialog';
 
 const NAV = [
-  { href: '/', label: 'Record' },
-  { href: '/dashboard', label: 'Dashboard' },
+  { href: '/library', label: 'Library' },
   { href: '/settings', label: 'Settings' },
 ];
 
-export function AppHeader() {
+const pill =
+  'inline-flex h-9 items-center justify-center rounded-full px-4 text-[13px] font-semibold';
+
+/**
+ * A black rounded block at the top of a page: the header plus whatever the page leads with.
+ * Components inside pick up the black theme.
+ */
+export function Hero({ header, children }: { header: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="px-3 pt-3 sm:px-6 sm:pt-6">
+      <div className="on-black rounded-panel bg-bg px-5 pb-8 sm:px-7">
+        <div className="mx-auto max-w-[1200px]">
+          {header}
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HeaderRow({ children }: { children: ReactNode }) {
+  return (
+    <header className="flex min-h-20 flex-wrap items-center gap-x-6 gap-y-3 py-3 text-sm">
+      <SkipLink />
+      <Link href="/" className="rounded-md text-ink" aria-label="Cuecast home">
+        <Logo height={24} />
+      </Link>
+      {children}
+    </header>
+  );
+}
+
+/** For the signed-in-capable app pages: navigation, agent status and the account. */
+export function AppHeader({ breadcrumb }: { breadcrumb?: string }) {
   const pathname = usePathname();
   const session = useSession();
   const [signingIn, setSigningIn] = useState(false);
 
   return (
-    <header className="sticky top-0 z-20 bg-bg/80 backdrop-blur-md">
-      <SkipLink />
-      <div className="mx-auto flex h-[72px] max-w-[1180px] items-center gap-10 px-6">
-        <Link href="/" className="rounded-md text-ink" aria-label="Cuecast home">
-          <Logo height={30} />
-        </Link>
-        <nav className="flex gap-6 text-[15px]" aria-label="Main">
+    <HeaderRow>
+      {breadcrumb ? (
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2.5 text-muted">
+          <Link href="/library" className="rounded-md hover:text-ink">
+            Library
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page" className="max-w-[40ch] truncate font-semibold text-ink">
+            {breadcrumb}
+          </span>
+        </nav>
+      ) : (
+        <nav aria-label="Main" className="flex gap-5">
           {NAV.map((item) => {
-            const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
+            const active = pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cx(
-                  'relative rounded-md py-1 transition-colors',
-                  active
-                    ? 'font-medium text-ink after:absolute after:-bottom-1 after:left-1/2 after:h-1 after:w-1 after:-translate-x-1/2 after:rounded-full after:bg-accent'
-                    : 'text-muted hover:text-ink',
+                  'relative rounded-md py-1',
+                  active ? 'font-semibold text-ink' : 'text-muted hover:text-ink',
                 )}
               >
                 {item.label}
@@ -47,25 +83,60 @@ export function AppHeader() {
             );
           })}
         </nav>
-        <div className="ml-auto flex items-center gap-3">
-          <BridgeChip />
-          {session.status === 'signed-in' ? (
-            <AccountMenu name={session.user.name} email={session.user.email} />
-          ) : session.status === 'signed-out' ? (
-            <button
-              type="button"
-              onClick={() => setSigningIn(true)}
-              className="h-10 rounded-full bg-ink px-5 text-sm font-medium text-bg hover:opacity-85"
-            >
-              Sign in to share
-            </button>
-          ) : (
-            <span className="h-10 w-28 animate-pulse rounded-full bg-raised" aria-hidden="true" />
-          )}
-        </div>
+      )}
+      <div className="ml-auto flex items-center gap-2.5">
+        <BridgeChip />
+        {session.status === 'signed-in' ? (
+          <AccountMenu name={session.user.name} email={session.user.email} />
+        ) : session.status === 'signed-out' ? (
+          <button
+            type="button"
+            onClick={() => setSigningIn(true)}
+            className={cx(pill, 'bg-ink text-bg hover:opacity-85')}
+          >
+            Sign in
+          </button>
+        ) : (
+          <span className="h-9 w-20 animate-pulse rounded-full bg-raised" aria-hidden="true" />
+        )}
       </div>
       {signingIn && <SignInDialog onClose={() => setSigningIn(false)} />}
-    </header>
+    </HeaderRow>
+  );
+}
+
+/** For people who arrived from a link, and for the plain pages (privacy, terms, errors). */
+export function ViewerHeader() {
+  return (
+    <HeaderRow>
+      <Link href="/" className={cx(pill, 'ml-auto bg-ink text-bg hover:opacity-85')}>
+        Record your own
+      </Link>
+    </HeaderRow>
+  );
+}
+
+const LANDING_NAV = [
+  { href: '#demo', label: 'AI demos' },
+  { href: '#agents', label: 'Agents' },
+  { href: '#how', label: 'How it works' },
+  { href: '#faq', label: 'Questions' },
+];
+
+export function LandingHeader() {
+  return (
+    <HeaderRow>
+      <nav aria-label="On this page" className="hidden gap-5 text-muted md:flex">
+        {LANDING_NAV.map((i) => (
+          <a key={i.href} href={i.href} className="rounded-md hover:text-ink">
+            {i.label}
+          </a>
+        ))}
+      </nav>
+      <Link href="/library" className={cx(pill, 'ml-auto bg-ink text-bg hover:opacity-85')}>
+        Open Cuecast
+      </Link>
+    </HeaderRow>
   );
 }
 
@@ -73,11 +144,11 @@ export function AppHeader() {
 function BridgeChip() {
   const { status } = useBridge();
   const copy: Record<typeof status, { label: string; style: string; busy?: boolean }> = {
-    unpaired: { label: 'Connect an agent', style: 'bg-raised text-muted hover:text-ink' },
-    connecting: { label: 'Agent connecting', style: 'bg-raised text-muted', busy: true },
-    unreachable: { label: 'Agent offline', style: 'bg-raised text-muted hover:text-ink' },
-    connected: { label: 'Agent connected', style: 'bg-ok-soft text-ok' },
-    'bad-token': { label: 'Pair agent again', style: 'bg-warn-soft text-warn' },
+    unpaired: { label: 'Connect an agent', style: 'border-line text-ink hover:bg-raised' },
+    connecting: { label: 'Agent connecting', style: 'border-line text-muted', busy: true },
+    unreachable: { label: 'Agent offline', style: 'border-line text-muted hover:bg-raised' },
+    connected: { label: 'Agent connected', style: 'border-transparent bg-ok-soft text-ok' },
+    'bad-token': { label: 'Pair agent again', style: 'border-transparent bg-warn-soft text-warn' },
   };
   const c = copy[status];
   return (
@@ -86,12 +157,9 @@ function BridgeChip() {
       data-testid="bridge-chip"
       data-status={status}
       title="AI agents like Claude Code can record and share through Cuecast"
-      className={cx(
-        'hidden h-10 items-center gap-2 rounded-full pl-3.5 pr-4 text-[13px] font-medium transition-colors sm:inline-flex',
-        c.style,
-      )}
+      className={cx(pill, 'hidden gap-2 border sm:inline-flex', c.style)}
     >
-      {c.busy ? <Spinner className="h-4 w-4" /> : <AgentIcon width={17} height={17} />}
+      {c.busy ? <Spinner className="h-4 w-4" /> : <AgentIcon width={16} height={16} />}
       {c.label}
     </Link>
   );
@@ -104,7 +172,7 @@ function PendingDot() {
   return (
     <span
       role="status"
-      className="absolute -bottom-2 left-0 right-0 h-0.5 animate-pulse rounded-full bg-accent"
+      className="absolute -bottom-1 left-0 right-0 h-0.5 animate-pulse rounded-full bg-ink"
     >
       <span className="sr-only">Loading page</span>
     </span>
@@ -158,7 +226,7 @@ function AccountMenu({ name, email }: { name: string; email: string }) {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-ink text-sm font-semibold text-bg transition hover:opacity-85"
+        className="grid h-9 w-9 place-items-center rounded-full bg-ink text-xs font-semibold text-bg hover:opacity-85"
       >
         <span aria-hidden="true">{initials(name)}</span>
         <span className="sr-only">Account menu for {name}</span>
@@ -167,15 +235,15 @@ function AccountMenu({ name, email }: { name: string; email: string }) {
         <div
           role="menu"
           aria-label="Account"
-          className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl bg-surface p-1.5 shadow-[0_16px_40px_-12px_rgb(40_20_10/0.3)] ring-1 ring-line"
+          className="on-white absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-line bg-surface p-1.5 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.35)]"
         >
           <div className="px-3 pb-2.5 pt-2">
-            <p className="truncate text-sm font-medium">{name}</p>
+            <p className="truncate text-sm font-semibold">{name}</p>
             <p className="truncate text-[13px] text-muted">{email}</p>
           </div>
           <div className="my-1 border-t border-line" />
-          <Link role="menuitem" href="/dashboard" className={item} onClick={() => setOpen(false)}>
-            Your links
+          <Link role="menuitem" href="/library" className={item} onClick={() => setOpen(false)}>
+            Your library
           </Link>
           <Link role="menuitem" href="/settings" className={item} onClick={() => setOpen(false)}>
             Settings
@@ -204,24 +272,5 @@ function initials(name: string): string {
   return (
     ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase() ||
     '?'
-  );
-}
-
-export function ViewerHeader() {
-  return (
-    <header>
-      <SkipLink />
-      <div className="mx-auto flex h-[72px] max-w-[1180px] items-center px-6">
-        <Link href="/" className="rounded-md text-ink" aria-label="Cuecast home">
-          <Logo height={24} />
-        </Link>
-        <Link
-          href="/"
-          className="ml-auto inline-flex h-10 items-center rounded-full bg-raised px-5 text-sm font-medium hover:bg-line"
-        >
-          Record your own
-        </Link>
-      </div>
-    </header>
   );
 }

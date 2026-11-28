@@ -8,11 +8,11 @@ type Variant = 'primary' | 'ink' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg';
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-accent text-accent-ink hover:brightness-110 font-semibold',
-  ink: 'bg-ink text-bg hover:opacity-85 font-medium',
-  secondary: 'bg-raised text-ink hover:bg-line font-medium',
+  primary: 'bg-accent text-accent-ink hover:opacity-85 font-semibold',
+  ink: 'bg-ink text-bg hover:opacity-85 font-semibold',
+  secondary: 'border border-line bg-transparent text-ink hover:bg-raised font-semibold',
   ghost: 'text-muted hover:bg-raised hover:text-ink font-medium',
-  danger: 'text-danger ring-1 ring-inset ring-danger/35 hover:bg-danger/10 font-medium',
+  danger: 'border border-danger-line text-danger hover:bg-danger/10 font-semibold',
 };
 
 const SIZES: Record<Size, string> = {

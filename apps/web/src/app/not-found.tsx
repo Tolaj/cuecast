@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ViewerHeader } from '@/components/AppHeader';
+import { ViewerHeader } from '@/components/SiteHeader';
 
 export const metadata: Metadata = { title: 'Page not found', robots: { index: false } };
 

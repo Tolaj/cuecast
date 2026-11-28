@@ -1,67 +1,56 @@
 /*
- * Cuecast design tokens, matching the Windcraft "Cuecast" project.
- * Import after `@import "tailwindcss";`. Colors follow the system theme; `.light` / `.dark`
- * on <html> force one.
+ * Cuecast design tokens: black and white, matching the approved "Cuecast redesign" canvas.
+ * Import after `@import "tailwindcss";`. The page is white; `.on-black` turns any section into a
+ * black panel (every component inside restyles through these variables), and `.on-white` switches
+ * back for a white card sitting inside a black one.
  */
 
-:root {
-  --bg: rgb(246 243 238);
-  --surface: rgb(255 253 250);
-  --raised: rgb(237 232 224);
-  --line: rgb(225 218 208);
-  --ink: rgb(31 25 21);
-  --muted: rgb(96 87 78);
-  --faint: rgb(116 106 96);
-  /* Darker than the logo coral (#EA4825) so white text on it meets WCAG AA (5.2:1). */
-  --accent: rgb(200 55 22);
+:root,
+.on-white {
+  --bg: rgb(255 255 255);
+  --surface: rgb(255 255 255);
+  --raised: rgb(244 244 244);
+  --line: rgb(230 230 230);
+  --ink: rgb(10 10 10);
+  --muted: rgb(85 85 85);
+  --faint: rgb(102 102 102);
+  --accent: rgb(10 10 10);
   --accent-ink: rgb(255 255 255);
-  --accent-soft: rgb(254 236 230);
-  --ok: rgb(18 115 62);
-  --ok-soft: rgb(228 244 234);
-  --warn: rgb(160 90 8);
-  --warn-soft: rgb(253 243 225);
-  --danger: rgb(200 40 40);
+  --accent-soft: rgb(241 241 241);
+  --ok: rgb(10 122 61);
+  --ok-soft: rgb(231 245 236);
+  --warn: rgb(138 82 0);
+  --warn-soft: rgb(255 244 224);
+  --danger: rgb(197 0 0);
+  --danger-line: rgb(243 180 180);
+  --rec: rgb(209 26 26);
   color-scheme: light;
 }
 
-:root.dark {
-  --bg: rgb(19 17 15);
-  --surface: rgb(29 26 23);
-  --raised: rgb(41 37 33);
-  --line: rgb(55 50 45);
-  --ink: rgb(245 240 233);
-  --muted: rgb(180 170 159);
-  --faint: rgb(142 133 123);
-  --accent: rgb(255 99 64);
-  --accent-ink: rgb(20 10 6);
-  --accent-soft: rgb(58 26 18);
-  --ok: rgb(74 210 128);
-  --ok-soft: rgb(18 44 30);
+.on-black {
+  --bg: rgb(0 0 0);
+  --surface: rgb(10 10 10);
+  --raised: rgb(23 23 23);
+  --line: rgb(42 42 42);
+  --ink: rgb(255 255 255);
+  --muted: rgb(163 163 163);
+  --faint: rgb(143 143 143);
+  --accent: rgb(255 255 255);
+  --accent-ink: rgb(0 0 0);
+  --accent-soft: rgb(32 32 32);
+  --ok: rgb(74 222 128);
+  --ok-soft: rgb(16 48 28);
   --warn: rgb(240 176 64);
-  --warn-soft: rgb(52 38 14);
-  --danger: rgb(248 113 113);
+  --warn-soft: rgb(51 39 15);
+  --danger: rgb(255 128 128);
+  --danger-line: rgb(110 40 40);
+  --rec: rgb(255 107 107);
   color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    --bg: rgb(19 17 15);
-    --surface: rgb(29 26 23);
-    --raised: rgb(41 37 33);
-    --line: rgb(55 50 45);
-    --ink: rgb(245 240 233);
-    --muted: rgb(180 170 159);
-    --faint: rgb(142 133 123);
-    --accent: rgb(255 99 64);
-    --accent-ink: rgb(20 10 6);
-    --accent-soft: rgb(58 26 18);
-    --ok: rgb(74 210 128);
-    --ok-soft: rgb(18 44 30);
-    --warn: rgb(240 176 64);
-    --warn-soft: rgb(52 38 14);
-    --danger: rgb(248 113 113);
-    color-scheme: dark;
-  }
+.on-black,
+.on-white {
+  color: var(--ink);
 }
 
 @theme inline {
@@ -80,11 +69,14 @@
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
-  --radius-card: 22px;
+  --color-danger-line: var(--danger-line);
+  --color-rec: var(--rec);
+  --radius-panel: 28px;
+  --radius-card: 24px;
   --radius-ctl: 14px;
-  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-heading), var(--font-body), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
@@ -96,8 +88,7 @@
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.035em;
     text-wrap: balance;
   }
   button:not(:disabled),
@@ -114,14 +105,14 @@
     cursor: pointer;
   }
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ink);
     outline-offset: 2px;
   }
 }
 
-/* A recording without a thumbnail: a dark film frame, the same in light and dark themes. */
+/* A recording without a thumbnail: a dark film frame. */
 @utility thumb-placeholder {
-  background: rgb(36 31 27);
+  background: rgb(17 17 17);
 }
 
 @keyframes cc-pulse {
@@ -138,6 +129,16 @@
   animation: cc-pulse 1.4s ease-in-out infinite;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
+  }
+}
+
+/* Dashes travelling along a connection line (used by the peer-to-peer diagram). */
+@keyframes cc-flow {
+  from {
+    stroke-dashoffset: 44;
+  }
+  to {
+    stroke-dashoffset: 0;
   }
 }
 

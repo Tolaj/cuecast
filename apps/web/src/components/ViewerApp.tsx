@@ -27,7 +27,7 @@ import type { PublicLink } from '@cuecast/protocol';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getRtcConfig } from '@/lib/config';
 import { e2eEnabled, sha256Hex } from '@/lib/test-hooks';
-import { ViewerHeader } from './AppHeader';
+import { ViewerHeader } from './SiteHeader';
 import { Player } from './Player';
 
 /** What the server already knows about the link, rendered before any connection. */

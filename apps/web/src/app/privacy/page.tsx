@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { ViewerHeader } from '@/components/AppHeader';
+import { ViewerHeader } from '@/components/SiteHeader';
 
 export const metadata: Metadata = {
   title: 'Privacy',

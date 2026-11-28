@@ -1,13 +1,13 @@
 import { DEFAULT_OG_IMAGE } from '@/lib/og';
 import type { Metadata, Viewport } from 'next';
-import { Funnel_Display, Funnel_Sans } from 'next/font/google';
+import { Geist, Geist_Mono } from 'next/font/google';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
 import './globals.css';
 
 // next/font downloads these at build time and serves them from our origin. No runtime third-party requests.
-const body = Funnel_Sans({ subsets: ['latin'], variable: '--font-body', display: 'swap' });
-const heading = Funnel_Display({ subsets: ['latin'], variable: '--font-heading', display: 'swap' });
+const sans = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap' });
+const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap' });
 
 export const metadata: Metadata = {
   // Absolute URLs for Open Graph images on shared links.
@@ -20,17 +20,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f6f3ee' },
-    { media: '(prefers-color-scheme: dark)', color: '#13110f' },
-  ],
+  themeColor: '#ffffff',
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Nonce-based CSP (src/proxy.ts) needs every page rendered per request.
   await connection();
   return (
-    <html lang="en" className={`${body.variable} ${heading.variable}`}>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <body className="min-h-screen bg-bg font-sans text-ink">{children}</body>
     </html>
   );
