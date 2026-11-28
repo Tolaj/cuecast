@@ -119,15 +119,9 @@
   }
 }
 
+/* A recording without a thumbnail: a dark film frame, the same in light and dark themes. */
 @utility thumb-placeholder {
-  background:
-    linear-gradient(180deg, var(--raised) 0 14%, transparent 14%),
-    radial-gradient(
-      120% 90% at 100% 100%,
-      color-mix(in srgb, var(--accent) 18%, transparent),
-      transparent 60%
-    ),
-    linear-gradient(135deg, var(--line) 0%, var(--surface) 100%);
+  background: rgb(36 31 27);
 }
 
 @keyframes cc-pulse {

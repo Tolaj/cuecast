@@ -29,7 +29,7 @@ test('records a tab signed out and plays it back from the library', async ({ bro
   // Timer said ~3 s; the card shows the stored duration.
   await expect(card.getByText(/^0:0[2-4]$/)).toBeVisible();
   // One marker was saved with the recording.
-  await expect(card.getByLabel(/^Play /)).toContainText('1');
+  await expect(card.getByLabel(/^Play /)).toHaveAttribute('aria-label', /, 1 marker$/);
 
   await card.getByLabel(/^Play /).click();
   const video = app.getByTestId('player');

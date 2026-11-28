@@ -8,7 +8,7 @@ import {
   safeFilename,
   type StoredRecording,
 } from '@cuecast/core';
-import { Button, Chip, MarkerIcon, SearchIcon, cx } from '@cuecast/ui';
+import { Button, Chip, MarkerIcon, PlayIcon, SearchIcon, cx } from '@cuecast/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { deleteRecording, updateRecording, useLibrary } from '@/lib/library';
 import { onLibraryChanged, updateLink, useSender } from '@/lib/sender';
@@ -114,6 +114,11 @@ export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
   );
 }
 
+const REVEAL =
+  'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100';
+const OVERLAY_BTN =
+  'h-8 rounded-full bg-black/60 px-3 text-xs font-medium text-white backdrop-blur transition hover:bg-black/80';
+
 function RecordingCard({
   rec,
   onPlay,
@@ -145,124 +150,65 @@ function RecordingCard({
 
   return (
     <article className="group" data-testid="recording-card" data-id={rec.id}>
-      <button
-        type="button"
-        onClick={onPlay}
-        aria-label={`Play ${rec.name}, ${formatDuration(rec.durationMs)}${rec.markers.length ? `, ${rec.markers.length} markers` : ''}`}
+      <div
         className={cx(
-          'relative block aspect-video w-full overflow-hidden rounded-[18px] bg-raised transition group-hover:brightness-[1.03]',
+          'relative aspect-video overflow-hidden rounded-[18px]',
           !thumb && 'thumb-placeholder',
           status?.hosted && 'ring-2 ring-ok ring-offset-2 ring-offset-bg',
         )}
       >
-        {/* A plain <img>: it's a local blob URL, so next/image has nothing to optimize. */}
-        {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
+        <button
+          type="button"
+          onClick={onPlay}
+          aria-label={`Play ${rec.name}, ${formatDuration(rec.durationMs)}${rec.markers.length ? `, ${rec.markers.length} marker${rec.markers.length === 1 ? '' : 's'}` : ''}`}
+          className="absolute inset-0 block h-full w-full"
+        >
+          {/* A plain <img>: it's a local blob URL, so next/image has nothing to optimize. */}
+          {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
+          <span
+            aria-hidden="true"
+            className={cx(
+              'absolute left-1/2 top-1/2 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-bg/90 text-ink transition',
+              REVEAL,
+            )}
+          >
+            <PlayIcon width={18} height={18} fill="currentColor" />
+          </span>
+        </button>
         <span
           aria-hidden="true"
-          className="absolute bottom-2.5 right-2.5 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium tabular-nums text-white backdrop-blur"
+          className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium tabular-nums text-white backdrop-blur"
         >
           {formatDuration(rec.durationMs)}
         </span>
         {rec.markers.length > 0 && (
           <span
             aria-hidden="true"
-            className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium text-white backdrop-blur"
+            className="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium text-white backdrop-blur"
           >
             <MarkerIcon width={12} height={12} fill="currentColor" />
             {rec.markers.length}
           </span>
         )}
-      </button>
-      <div className="px-1 pt-3.5">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={commitName}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          maxLength={200}
-          aria-label="Recording name"
-          className="-mx-1 w-full rounded-md bg-transparent px-1 text-base font-medium"
-        />
-        <p className="mt-0.5 text-[13px] tabular-nums text-faint">
-          {formatBytes(rec.size)} · {extFor(rec.mime).toUpperCase()} ·{' '}
-          {new Date(rec.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
-        </p>
-
-        {link && sharing && (
-          <div className="mt-3 rounded-2xl bg-surface p-3" data-testid="share-panel">
-            <div className="flex items-center gap-2 text-xs">
-              {status?.hosted ? (
-                <>
-                  <Chip tone="ok">Online</Chip>
-                  <span className="text-muted">
-                    {status.sending
-                      ? `sending to ${status.sending} viewer${status.sending > 1 ? 's' : ''}`
-                      : `${link.viewCount} view${link.viewCount === 1 ? '' : 's'}`}
-                  </span>
-                </>
-              ) : (
-                <Chip tone="neutral">
-                  {sender.leader ? 'Connecting…' : 'Shared from another tab'}
-                </Chip>
-              )}
-            </div>
-            <div className="mt-2.5 flex gap-2">
-              <input
-                readOnly
-                value={link.url}
-                aria-label="Share link"
-                data-testid="share-link"
-                className="min-w-0 flex-1 rounded-full bg-raised px-3 py-1.5 text-xs"
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <Button
-                size="sm"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(link.url).catch(() => {});
-                  toast('Link copied');
-                }}
-              >
-                Copy
-              </Button>
-            </div>
-          </div>
-        )}
-        {error && <p className="mt-3 text-xs text-warn">{error}</p>}
-
-        <div className="mt-3 flex gap-1.5">
-          {link && sharing ? (
-            <>
-              <Button variant="ghost" size="sm" onClick={onShare}>
-                Link settings
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  updateLink(link.slug, { keepSharing: false }).catch((e: Error) =>
-                    toast(e.message, 'error'),
-                  )
-                }
-              >
-                Stop sharing
-              </Button>
-            </>
-          ) : (
-            <Button variant="ink" size="sm" onClick={onShare}>
-              {session.status === 'signed-in' ? 'Share' : 'Share…'}
-            </Button>
-          )}
-          <Button
-            variant={sharing ? 'ghost' : 'secondary'}
-            size="sm"
+        {/* Actions show on hover or keyboard focus, and always on touch screens. */}
+        <div className={cx('absolute right-2.5 top-2.5 flex gap-1.5 transition', REVEAL)}>
+          <button type="button" className={OVERLAY_BTN} onClick={onShare}>
+            {link && sharing
+              ? 'Link settings'
+              : session.status === 'signed-in'
+                ? 'Share'
+                : 'Share…'}
+          </button>
+          <button
+            type="button"
+            className={OVERLAY_BTN}
             onClick={() => downloadBlob(rec.blob, `${safeFilename(rec.name)}.${extFor(rec.mime)}`)}
           >
             Download
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto"
+          </button>
+          <button
+            type="button"
+            className={OVERLAY_BTN}
             onClick={async () => {
               const msg = link
                 ? 'Delete this recording from this browser? Its link will stop working until you share it again from a browser that has the file. This cannot be undone.'
@@ -273,8 +219,71 @@ function RecordingCard({
             }}
           >
             Delete
-          </Button>
+          </button>
         </div>
+      </div>
+
+      <div className="px-1 pt-3">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={commitName}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          maxLength={200}
+          aria-label="Recording name"
+          className="-mx-1 w-full rounded-md bg-transparent px-1 text-base font-medium"
+        />
+        <p className="mt-0.5 text-[13px] tabular-nums text-faint">
+          {new Date(rec.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })} ·{' '}
+          {formatBytes(rec.size)}
+          {link && sharing && (
+            <span className="text-ok">
+              {' · '}
+              {status?.sending
+                ? `sending to ${status.sending}`
+                : `${link.viewCount} view${link.viewCount === 1 ? '' : 's'}`}
+            </span>
+          )}
+        </p>
+
+        {link && sharing && (
+          <div className="mt-3 flex items-center gap-2" data-testid="share-panel">
+            <Chip tone={status?.hosted ? 'ok' : 'neutral'}>
+              {status?.hosted ? 'Online' : sender.leader ? 'Connecting…' : 'Another tab'}
+            </Chip>
+            <input
+              readOnly
+              value={link.url}
+              aria-label="Share link"
+              data-testid="share-link"
+              className="min-w-0 flex-1 rounded-full bg-surface px-3 py-1.5 text-xs text-muted"
+              onFocus={(e) => e.currentTarget.select()}
+            />
+            <Button
+              size="sm"
+              variant="ink"
+              onClick={async () => {
+                await navigator.clipboard.writeText(link.url).catch(() => {});
+                toast('Link copied');
+              }}
+            >
+              Copy
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="px-2"
+              onClick={() =>
+                updateLink(link.slug, { keepSharing: false }).catch((e: Error) =>
+                  toast(e.message, 'error'),
+                )
+              }
+            >
+              Stop sharing
+            </Button>
+          </div>
+        )}
+        {error && <p className="mt-3 text-xs text-warn">{error}</p>}
       </div>
     </article>
   );

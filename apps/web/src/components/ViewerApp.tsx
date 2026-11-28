@@ -193,7 +193,7 @@ function Waiting({
         >
           {thumb && <img src={thumb} alt="" className="h-full w-full object-cover blur-[2px]" />}
         </div>
-        <div className="absolute inset-0 grid place-items-center bg-bg/75 p-6 backdrop-blur-sm">
+        <div className="absolute inset-0 grid place-items-center bg-bg/90 p-6 backdrop-blur-sm">
           <StatusCard state={state} onRetry={onRetry} />
         </div>
       </div>
