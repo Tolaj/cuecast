@@ -7,7 +7,6 @@ import { Library } from './Library';
 import { RecorderPanel } from './RecorderPanel';
 import { RecoveryNotice } from './RecoveryNotice';
 import { AgentBanner } from './AgentPrompts';
-import { HowLinksWork, StorageCard } from './SidePanels';
 
 export function HomeApp() {
   const recorder = useRecorder();
@@ -25,7 +24,7 @@ export function HomeApp() {
       <main
         id="main"
         tabIndex={-1}
-        className="outline-none mx-auto max-w-[1120px] px-6 pb-28 pt-10"
+        className="outline-none mx-auto max-w-[1180px] px-6 pb-28 pt-14 sm:pt-20"
         ref={topRef}
       >
         {!live && <RecoveryNotice />}
@@ -35,12 +34,8 @@ export function HomeApp() {
             <RecorderPanel recorder={recorder} />
           </>
         ) : (
-          <section className="grid gap-6 lg:grid-cols-[1fr_320px]">
+          <section>
             <RecorderPanel recorder={recorder} />
-            <aside className="flex flex-col gap-4">
-              <StorageCard />
-              <HowLinksWork />
-            </aside>
           </section>
         )}
         <div

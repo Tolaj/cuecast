@@ -8,7 +8,7 @@ import {
   safeFilename,
   type StoredRecording,
 } from '@cuecast/core';
-import { Button, Card, Chip, MarkerIcon, SearchIcon, cx } from '@cuecast/ui';
+import { Button, Chip, MarkerIcon, SearchIcon, cx } from '@cuecast/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { deleteRecording, updateRecording, useLibrary } from '@/lib/library';
 import { onLibraryChanged, updateLink, useSender } from '@/lib/sender';
@@ -17,6 +17,7 @@ import { toast } from '@/lib/toast';
 import { PlayerDialog } from './PlayerDialog';
 import { ShareDialog } from './ShareDialog';
 import { SignInDialog } from './SignInDialog';
+import { StorageLine } from './SidePanels';
 import { useObjectUrl } from './useObjectUrl';
 
 export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
@@ -51,26 +52,31 @@ export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
     session.status === 'signed-in' ? setSharing(rec) : setSigningIn(rec);
 
   return (
-    <section className="mt-14" aria-labelledby="lib-title">
+    <section className="mt-24" aria-labelledby="lib-title">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 id="lib-title" className="text-lg font-semibold tracking-tight">
-            Your recordings
+          <h2 id="lib-title" className="text-[28px] font-semibold leading-tight">
+            Your recordings{' '}
+            <span
+              className="tabular-nums text-faint"
+              aria-label={`, ${recordings.length} in this browser`}
+            >
+              {recordings.length}
+            </span>
           </h2>
-          <p className="mt-0.5 text-sm text-muted">
-            {recordings.length} {recordings.length === 1 ? 'recording' : 'recordings'} in this
-            browser
-          </p>
+          <div className="mt-1">
+            <StorageLine />
+          </div>
         </div>
         <label className="relative">
           <span className="sr-only">Search recordings</span>
-          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
+          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search"
-            className="w-64 rounded-ctl border border-line bg-surface py-2 pl-9 pr-3 text-sm placeholder:text-faint"
+            className="h-10 w-64 rounded-full bg-surface pl-10 pr-4 text-sm placeholder:text-faint"
           />
         </label>
       </div>
@@ -78,7 +84,10 @@ export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
       {visible.length === 0 ? (
         <p className="mt-8 text-sm text-muted">No recordings match “{query}”.</p>
       ) : (
-        <ul className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" data-testid="library">
+        <ul
+          className="mt-8 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3"
+          data-testid="library"
+        >
           {visible.map((rec) => (
             <li key={rec.id}>
               <RecordingCard rec={rec} onPlay={() => setPlaying(rec)} onShare={() => share(rec)} />
@@ -132,42 +141,36 @@ function RecordingCard({
   };
 
   return (
-    <article
-      className={cx(
-        'overflow-hidden rounded-card border border-line bg-surface',
-        status?.hosted && 'ring-1 ring-ok/30',
-      )}
-      data-testid="recording-card"
-      data-id={rec.id}
-    >
+    <article className="group" data-testid="recording-card" data-id={rec.id}>
       <button
         type="button"
         onClick={onPlay}
         aria-label={`Play ${rec.name}, ${formatDuration(rec.durationMs)}${rec.markers.length ? `, ${rec.markers.length} markers` : ''}`}
         className={cx(
-          'relative block aspect-video w-full overflow-hidden',
+          'relative block aspect-video w-full overflow-hidden rounded-[18px] bg-raised transition group-hover:brightness-[1.03]',
           !thumb && 'thumb-placeholder',
+          status?.hosted && 'ring-2 ring-ok ring-offset-2 ring-offset-bg',
         )}
       >
         {/* A plain <img>: it's a local blob URL, so next/image has nothing to optimize. */}
         {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
         <span
           aria-hidden="true"
-          className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white"
+          className="absolute bottom-2.5 right-2.5 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium tabular-nums text-white backdrop-blur"
         >
           {formatDuration(rec.durationMs)}
         </span>
         {rec.markers.length > 0 && (
           <span
             aria-hidden="true"
-            className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] text-white"
+            className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium text-white backdrop-blur"
           >
             <MarkerIcon width={12} height={12} fill="currentColor" />
             {rec.markers.length}
           </span>
         )}
       </button>
-      <div className="p-4">
+      <div className="px-1 pt-3.5">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -175,18 +178,15 @@ function RecordingCard({
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           maxLength={200}
           aria-label="Recording name"
-          className="-mx-1 w-full rounded-md bg-transparent px-1 text-[15px] font-medium"
+          className="-mx-1 w-full rounded-md bg-transparent px-1 text-base font-medium"
         />
-        <p className="mt-1 font-mono text-xs text-faint">
+        <p className="mt-0.5 text-[13px] tabular-nums text-faint">
           {formatBytes(rec.size)} · {extFor(rec.mime).toUpperCase()} ·{' '}
           {new Date(rec.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
         </p>
 
         {link && sharing && (
-          <div
-            className="mt-4 rounded-ctl border border-line bg-raised/60 p-3"
-            data-testid="share-panel"
-          >
+          <div className="mt-3 rounded-2xl bg-surface p-3" data-testid="share-panel">
             <div className="flex items-center gap-2 text-xs">
               {status?.hosted ? (
                 <>
@@ -209,7 +209,7 @@ function RecordingCard({
                 value={link.url}
                 aria-label="Share link"
                 data-testid="share-link"
-                className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 font-mono text-xs"
+                className="min-w-0 flex-1 rounded-full bg-raised px-3 py-1.5 text-xs"
                 onFocus={(e) => e.currentTarget.select()}
               />
               <Button
@@ -226,7 +226,7 @@ function RecordingCard({
         )}
         {error && <p className="mt-3 text-xs text-warn">{error}</p>}
 
-        <div className="mt-4 flex gap-2">
+        <div className="mt-3 flex gap-1.5">
           {link && sharing ? (
             <>
               <Button variant="ghost" size="sm" onClick={onShare}>
@@ -279,40 +279,16 @@ function RecordingCard({
 
 function EmptyLibrary({ onStart }: { onStart?: (() => void) | undefined }) {
   return (
-    <Card className="mt-14 px-10 py-12 text-center">
-      <h2 className="text-xl font-semibold tracking-tight">No recordings yet</h2>
-      <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-muted">
-        Recordings are saved in this browser and never uploaded. Share one by link and it goes
-        straight to the viewer.
+    <section className="mt-24 border-t border-line pt-10">
+      <h2 className="text-[28px] font-semibold leading-tight">Your recordings</h2>
+      <p className="mt-2 max-w-xl text-[17px] leading-relaxed text-muted">
+        Nothing here yet. Recordings are saved in this browser and stay here until you delete them.
       </p>
       {onStart && (
         <Button variant="secondary" className="mt-6" onClick={onStart}>
           Start your first recording
         </Button>
       )}
-      <div className="mx-auto mt-10 grid max-w-3xl gap-4 text-left sm:grid-cols-3">
-        <Feature
-          title="Stays on this device"
-          body="No account needed to record, replay or download."
-        />
-        <Feature
-          title="Shared peer to peer"
-          body="Links send the file browser to browser, never through a server."
-        />
-        <Feature
-          title="Built for agents too"
-          body="Pair an AI agent through MCP to record demos with markers."
-        />
-      </div>
-    </Card>
-  );
-}
-
-function Feature({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="rounded-ctl border border-line p-4">
-      <p className="text-sm font-medium">{title}</p>
-      <p className="mt-1 text-xs leading-relaxed text-muted">{body}</p>
-    </div>
+    </section>
   );
 }

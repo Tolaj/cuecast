@@ -20,13 +20,13 @@ export function AppHeader() {
   const [signingIn, setSigningIn] = useState(false);
 
   return (
-    <header className="sticky top-0 z-20 border-b border-line bg-surface/85 backdrop-blur">
+    <header className="sticky top-0 z-20 bg-bg/80 backdrop-blur-md">
       <SkipLink />
-      <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-8 px-6">
+      <div className="mx-auto flex h-[72px] max-w-[1180px] items-center gap-10 px-6">
         <Link href="/" className="rounded-md text-ink" aria-label="Cuecast home">
           <Logo height={30} />
         </Link>
-        <nav className="flex gap-1 text-sm" aria-label="Main">
+        <nav className="flex gap-6 text-[15px]" aria-label="Main">
           {NAV.map((item) => {
             const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
             return (
@@ -35,8 +35,10 @@ export function AppHeader() {
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cx(
-                  'rounded-lg px-3 py-1.5',
-                  active ? 'bg-raised font-medium' : 'text-muted hover:text-ink',
+                  'relative rounded-md py-1 transition-colors',
+                  active
+                    ? 'font-medium text-ink after:absolute after:-bottom-1 after:left-1/2 after:h-1 after:w-1 after:-translate-x-1/2 after:rounded-full after:bg-accent'
+                    : 'text-muted hover:text-ink',
                 )}
               >
                 {item.label}
@@ -49,7 +51,7 @@ export function AppHeader() {
           {session.status === 'signed-in' ? (
             <Link
               href="/settings"
-              className="grid h-9 w-9 place-items-center overflow-hidden rounded-full bg-raised text-sm font-semibold"
+              className="grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-ink text-sm font-semibold text-bg"
             >
               <span aria-hidden="true">{initials(session.user.name)}</span>
               <span className="sr-only">Account settings for {session.user.name}</span>
@@ -58,12 +60,12 @@ export function AppHeader() {
             <button
               type="button"
               onClick={() => setSigningIn(true)}
-              className="rounded-ctl border border-line bg-surface px-3.5 py-2 text-sm font-medium hover:bg-raised"
+              className="h-10 rounded-full bg-ink px-5 text-sm font-medium text-bg hover:opacity-85"
             >
               Sign in to share
             </button>
           ) : (
-            <span className="h-9 w-24 animate-pulse rounded-ctl bg-raised" aria-hidden="true" />
+            <span className="h-10 w-28 animate-pulse rounded-full bg-raised" aria-hidden="true" />
           )}
         </div>
       </div>
@@ -87,10 +89,10 @@ function BridgeChip() {
       href="/settings#agents"
       data-testid="bridge-chip"
       data-status={status}
-      className="hidden items-center gap-2 rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-ink sm:inline-flex"
+      className="hidden items-center gap-2 rounded-full px-1 py-1 text-[13px] text-muted hover:text-ink sm:inline-flex"
     >
       <span className={cx('h-1.5 w-1.5 rounded-full', c.dot)} aria-hidden="true" />
-      Agent bridge · {c.label}
+      AI agent: {c.label}
     </Link>
   );
 }
@@ -105,13 +107,16 @@ function initials(name: string): string {
 
 export function ViewerHeader() {
   return (
-    <header className="border-b border-line">
+    <header>
       <SkipLink />
-      <div className="mx-auto flex h-14 max-w-[1120px] items-center px-6">
+      <div className="mx-auto flex h-[72px] max-w-[1180px] items-center px-6">
         <Link href="/" className="rounded-md text-ink" aria-label="Cuecast home">
           <Logo height={24} />
         </Link>
-        <Link href="/" className="ml-auto rounded-md text-sm text-muted hover:text-ink">
+        <Link
+          href="/"
+          className="ml-auto inline-flex h-10 items-center rounded-full bg-raised px-5 text-sm font-medium hover:bg-line"
+        >
           Record your own
         </Link>
       </div>

@@ -39,75 +39,86 @@ function IdlePanel({ recorder }: { recorder: RecorderApi }) {
   const [starting, setStarting] = useState(false);
 
   return (
-    <Card className="p-8">
-      <h1 className="text-2xl font-semibold tracking-tight">New recording</h1>
-      <p className="mt-1.5 text-sm text-muted">Saved in this browser. Nothing is uploaded.</p>
-
-      {!recorder.supported && (
-        <p role="alert" className="mt-6 rounded-ctl border border-line bg-raised px-4 py-3 text-sm">
-          Screen recording isn&apos;t available in this browser. Use Chrome, Edge or Firefox on a
-          computer. You can still watch shared links here.
+    <div className="grid items-end gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-16">
+      <div className="pb-2">
+        <h1 className="text-[44px] font-semibold leading-[1.02] sm:text-[60px]">
+          Record your screen.
+          <span className="block text-muted">Keep it on your computer.</span>
+        </h1>
+        <p className="mt-6 max-w-md text-[17px] leading-relaxed text-muted">
+          Nothing is uploaded. When you share a link, the video goes straight from this browser to
+          whoever opens it.
         </p>
-      )}
+      </div>
 
-      <fieldset className="mt-7">
-        <legend className="mb-2.5 text-xs font-medium uppercase tracking-wider text-faint">
-          Record
-        </legend>
-        <div
-          className="inline-flex rounded-ctl border border-line bg-raised p-1 text-sm"
-          role="radiogroup"
-          aria-label="What to record"
-        >
-          {SOURCES.map(({ value, label, Icon }) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={source === value}
-              onClick={() => setSource(value)}
-              className={cx(
-                'flex items-center gap-2 rounded-lg px-4 py-2',
-                source === value ? 'bg-surface font-medium shadow-sm' : 'text-muted hover:text-ink',
-              )}
-            >
-              <Icon />
-              {label}
-            </button>
-          ))}
+      <div className="rounded-[28px] bg-surface p-3 shadow-[0_1px_0_rgb(0_0_0/0.04),0_24px_48px_-28px_rgb(60_30_10/0.25)]">
+        {!recorder.supported && (
+          <p role="alert" className="m-3 rounded-2xl bg-warn-soft px-4 py-3 text-sm text-warn">
+            Screen recording isn&apos;t available in this browser. Use Chrome, Edge or Firefox on a
+            computer. You can still watch shared links here.
+          </p>
+        )}
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="What to record">
+          {SOURCES.map(({ value, label, Icon }) => {
+            const on = source === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => setSource(value)}
+                className={cx(
+                  'flex flex-col items-start gap-6 rounded-[20px] px-4 pb-4 pt-5 text-left transition',
+                  on ? 'bg-ink text-bg' : 'bg-raised text-muted hover:text-ink',
+                )}
+              >
+                <Icon width={22} height={22} />
+                <span className="text-[15px] font-medium">{label}</span>
+              </button>
+            );
+          })}
         </div>
-      </fieldset>
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        <ToggleRow
-          label="Tab and system audio"
-          hint="What you hear"
-          checked={systemAudio}
-          onChange={setSystemAudio}
-        />
-        <ToggleRow label="Microphone" hint="Your voice, mixed in" checked={mic} onChange={setMic} />
-      </div>
-
-      <div className="mt-8 flex flex-wrap items-center gap-4">
-        <Button
-          variant="primary"
-          size="lg"
-          disabled={!recorder.supported || starting}
-          onClick={async () => {
-            setStarting(true);
-            await recorder.start({ source, systemAudio, mic });
-            setStarting(false);
-          }}
-        >
-          <span
-            className="h-3 w-3 rounded-full bg-accent-ink/90 ring-4 ring-accent-ink/25"
-            aria-hidden="true"
+        <div className="mt-2 divide-y divide-line rounded-[20px] bg-raised/60 px-4">
+          <ToggleRow
+            label="Tab and system audio"
+            hint="What you hear"
+            checked={systemAudio}
+            onChange={setSystemAudio}
           />
-          Start recording
-        </Button>
-        <p className="text-sm text-muted">You&apos;ll pick exactly what to share next.</p>
+          <ToggleRow
+            label="Microphone"
+            hint="Your voice, mixed in"
+            checked={mic}
+            onChange={setMic}
+          />
+        </div>
+
+        <div className="flex items-center gap-4 px-3 pb-3 pt-5">
+          <Button
+            variant="primary"
+            size="lg"
+            className="pl-3"
+            disabled={!recorder.supported || starting}
+            onClick={async () => {
+              setStarting(true);
+              await recorder.start({ source, systemAudio, mic });
+              setStarting(false);
+            }}
+          >
+            <span
+              className="grid h-9 w-9 place-items-center rounded-full bg-accent-ink/20"
+              aria-hidden="true"
+            >
+              <span className="h-3.5 w-3.5 rounded-full bg-accent-ink" />
+            </span>
+            Start recording
+          </Button>
+          <p className="text-sm leading-snug text-muted">You&apos;ll pick what to share next.</p>
+        </div>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -118,12 +129,12 @@ function ToggleRow(props: {
   onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-ctl border border-line px-4 py-3 text-sm">
-      <Switch checked={props.checked} onChange={props.onChange} label={props.label} />
+    <div className="flex items-center justify-between gap-4 py-3.5 text-sm">
       <span>
         <span className="block font-medium">{props.label}</span>
-        <span className="text-xs text-muted">{props.hint}</span>
+        <span className="text-[13px] text-muted">{props.hint}</span>
       </span>
+      <Switch checked={props.checked} onChange={props.onChange} label={props.label} />
     </div>
   );
 }
@@ -148,11 +159,11 @@ function LivePanel({ recorder }: { recorder: RecorderApi }) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <Card className="p-8">
+      <Card className="p-10">
         <div className="flex items-center justify-between">
           <span
             className={cx(
-              'inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold tracking-wider',
+              'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-semibold',
               paused ? 'bg-raised text-muted' : 'bg-accent-soft text-accent',
             )}
           >
@@ -162,11 +173,11 @@ function LivePanel({ recorder }: { recorder: RecorderApi }) {
                 paused ? 'bg-faint' : 'animate-rec-pulse bg-accent',
               )}
             />
-            {paused ? 'PAUSED' : 'REC'}
+            {paused ? 'Paused' : 'Recording'}
           </span>
         </div>
         <div
-          className="mt-8 font-mono text-[72px] font-medium leading-none tracking-tight tabular-nums"
+          className="mt-8 font-display text-[96px] font-medium leading-none tracking-[-0.04em] tabular-nums"
           data-testid="timer"
         >
           {formatDuration(recorder.elapsedMs)}
@@ -197,7 +208,7 @@ function LivePanel({ recorder }: { recorder: RecorderApi }) {
       <Card className="p-5">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Markers</h2>
-          <span className="font-mono text-xs text-muted">{recorder.markers.length}</span>
+          <span className="text-xs tabular-nums text-muted">{recorder.markers.length}</span>
         </div>
         {recorder.markers.length === 0 ? (
           <p className="mt-4 text-sm text-muted">
@@ -209,11 +220,11 @@ function LivePanel({ recorder }: { recorder: RecorderApi }) {
               <li
                 key={`${m.atMs}-${i}`}
                 className={cx(
-                  'flex gap-3 rounded-lg px-2 py-2',
+                  'flex gap-3 rounded-xl px-3 py-2',
                   i === recorder.markers.length - 1 && 'bg-accent-soft',
                 )}
               >
-                <span className="w-11 shrink-0 font-mono text-xs leading-5 text-muted">
+                <span className="w-11 shrink-0 text-xs leading-5 tabular-nums text-muted">
                   {formatDuration(m.atMs)}
                 </span>
                 {m.label}
@@ -222,7 +233,7 @@ function LivePanel({ recorder }: { recorder: RecorderApi }) {
           </ol>
         )}
         <form
-          className="mt-4 flex gap-2 border-t border-line pt-4"
+          className="mt-4 flex gap-2 pt-2"
           onSubmit={(e) => {
             e.preventDefault();
             recorder.addMarker(label);
@@ -238,7 +249,7 @@ function LivePanel({ recorder }: { recorder: RecorderApi }) {
             onChange={(e) => setLabel(e.target.value)}
             maxLength={200}
             placeholder="Label the next marker"
-            className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm placeholder:text-faint"
+            className="min-w-0 flex-1 rounded-full bg-raised px-4 py-2 text-sm placeholder:text-faint"
           />
           <Button type="submit" variant="ink" size="sm" className="px-3 text-sm">
             Add
