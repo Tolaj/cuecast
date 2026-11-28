@@ -15,6 +15,20 @@ pnpm dev          # API + signaling on :4000, web app on :3000
 Open http://localhost:3000 in Chrome or Edge, record something, click **Share**, and open the link in
 another browser.
 
+## Chrome extension
+
+One-click recording of any tab (no picker), window or screen, its own library, sharing, and an
+always-on bridge for AI agents.
+
+```bash
+pnpm --filter @cuecast/extension build
+```
+
+Then open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and choose
+`apps/extension/dist`. The unpacked extension's ID is `bellaghpfgphillbcbooimdnhejkhghp`; add
+`chrome-extension://bellaghpfgphillbcbooimdnhejkhghp` to the API's `EXTRA_ORIGINS`. Recordings made in
+the extension are stored by the extension, separately from the web app's; use Export file to move one.
+
 ## Use it from an AI agent (MCP)
 
 `cuecast-mcp` lets an agent start and stop recordings, add markers before each step, take screenshots and
@@ -63,6 +77,7 @@ and only with the pairing code stored in `~/.cuecast/config.json`. Options: `CUE
 | Path                | What it is                                                                |
 | ------------------- | ------------------------------------------------------------------------- |
 | `apps/web`          | Next.js app: recorder, local library, viewer page `/v/[slug]`             |
+| `apps/extension`    | Chrome MV3 extension: popup, offscreen recorder, library page             |
 | `apps/mcp`          | `cuecast-mcp`: stdio MCP server and localhost bridge                      |
 | `apps/api`          | Fastify service: REST API and WebSocket signaling. Never sees video       |
 | `packages/core`     | Browser engine: recorder, IndexedDB store, P2P transfer with backpressure |
