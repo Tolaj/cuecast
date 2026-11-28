@@ -2,7 +2,9 @@
 
 import { formatBytes, type StoredRecording } from '@cuecast/core';
 import { Button, SearchIcon, Skeleton } from '@cuecast/ui';
+import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useBridge } from '@/lib/bridge-client';
 import { useLibrary } from '@/lib/library';
 import { useSender } from '@/lib/sender';
 import { useSession } from '@/lib/session';
@@ -29,27 +31,36 @@ export function LibraryApp() {
   return (
     <AppShell recording={live}>
       <Hero header={<AppHeader />}>
-        <div id="main" tabIndex={-1} className="flex flex-col gap-7 pb-2 pt-8 outline-none">
+        <div id="main" tabIndex={-1} className="pb-1 pt-7 outline-none">
           <h1 className="text-[clamp(36px,5vw,64px)] font-bold leading-none tracking-[-0.055em]">
             Record the next demo.
           </h1>
+        </div>
+      </Hero>
+
+      <section
+        aria-label="Recorder"
+        className="mx-auto flex max-w-[1248px] flex-wrap items-stretch gap-4 px-6 pt-8"
+      >
+        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
           {live ? (
             <>
               {recorder.agent && <AgentBanner agent={recorder.agent} />}
-              <LiveRecorder recorder={recorder} />
+              <div className="on-black rounded-[28px] bg-bg">
+                <LiveRecorder recorder={recorder} />
+              </div>
             </>
           ) : (
             <>
-              <IdleRecorder recorder={recorder} />
-              <p className="font-mono text-[13px] text-faint">
-                or ask your agent:{' '}
-                <span className="text-ink">“demo the signup flow and share it”</span>
-              </p>
-              <Stats />
+              <div className="on-black rounded-[28px] bg-bg md:rounded-full">
+                <IdleRecorder recorder={recorder} />
+              </div>
+              <AskAgent />
             </>
           )}
         </div>
-      </Hero>
+        <Stats />
+      </section>
 
       {/* Out of reach while recording, so nothing gets deleted by accident. */}
       <main className={live ? 'opacity-50' : undefined} inert={live}>
@@ -59,6 +70,48 @@ export function LibraryApp() {
         </div>
       </main>
     </AppShell>
+  );
+}
+
+const ASK = 'demo the signup flow and share it';
+
+/** The other way to record: hand it to the AI agent. */
+function AskAgent() {
+  const { status } = useBridge();
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex flex-1 flex-col justify-between gap-3.5 rounded-card border border-line px-6 py-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-semibold tracking-normal">Or ask your agent</h2>
+        {status === 'connected' ? (
+          <span className="text-[13px] font-semibold text-ok">Agent connected</span>
+        ) : (
+          <Link
+            href="/settings#agents"
+            className="text-[13px] font-semibold underline underline-offset-4"
+          >
+            Connect an agent
+          </Link>
+        )}
+      </div>
+      <p className="flex items-center gap-2.5 rounded-full bg-raised py-1.5 pl-[18px] pr-1.5 font-mono text-[13px]">
+        <span className="text-faint" aria-hidden="true">
+          &gt;
+        </span>
+        <span className="min-w-0 flex-1 truncate">{ASK}</span>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard.writeText(ASK).catch(() => {});
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+          className="h-8 rounded-full bg-ink px-3.5 font-sans text-[12.5px] font-semibold text-bg hover:opacity-85"
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </p>
+    </div>
   );
 }
 
@@ -78,18 +131,18 @@ function Stats() {
     <ul
       aria-label="Right now"
       data-testid="live-strip"
-      className="grid gap-px overflow-hidden rounded-[18px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4"
+      className="on-black grid flex-[1_1_420px] grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line"
     >
       {stats.map((s) => (
-        <li key={s.label} className="bg-bg px-6 py-5">
+        <li key={s.label} className="flex flex-col justify-end bg-bg px-6 py-5">
           {s.value === null ? (
             <Skeleton className="h-9 w-24" />
           ) : (
-            <p className="text-4xl font-bold leading-tight tracking-[-0.04em] tabular-nums">
+            <p className="text-[34px] font-bold leading-tight tracking-[-0.04em] tabular-nums">
               {s.value}
             </p>
           )}
-          <p className="text-faint">{s.label}</p>
+          <p className="text-muted">{s.label}</p>
         </li>
       ))}
     </ul>
