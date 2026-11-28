@@ -36,7 +36,7 @@ test('a real recording starts playing while it is still downloading (MSE)', asyn
   await openCaptureTarget(await ctx.newPage());
   const app = await ctx.newPage();
   await signIn(app);
-  await app.goto('/');
+  await app.goto('/library');
   await app.waitForFunction(() => !!window.__cuecast);
   const id = await recordClip(app);
   const slug = await app.evaluate((rid) => window.__cuecast!.share(rid), id);
@@ -65,7 +65,7 @@ test('a dropped transfer resumes where it stopped when the sender comes back', a
   const ctx = await browser.newContext();
   const sender = await ctx.newPage();
   await signIn(sender);
-  await sender.goto('/');
+  await sender.goto('/library');
   await sender.waitForFunction(() => !!window.__cuecast);
   const size = 120 * 1024 * 1024;
   const { slug, sha256 } = await seedAndShare(sender, size, 'Resume me');
@@ -81,7 +81,7 @@ test('a dropped transfer resumes where it stopped when the sender comes back', a
 
   // Reopening Cuecast in the same browser hosts the link again ("keep sharing").
   const again = await ctx.newPage();
-  await again.goto('/');
+  await again.goto('/library');
 
   const got = (await receivedFile(viewer, 150_000)) as unknown as ReceivedWithMeta;
   expect(got.sha256).toBe(sha256);
@@ -96,7 +96,7 @@ test('a recording interrupted by a closed tab can be recovered', async ({ browse
   const ctx = await browser.newContext();
   await openCaptureTarget(await ctx.newPage());
   const app = await ctx.newPage();
-  await app.goto('/');
+  await app.goto('/library');
   await app.getByRole('button', { name: 'Start recording' }).click();
   await expect(app.getByText('Recording', { exact: true })).toBeVisible();
   await app.waitForTimeout(1500);
@@ -106,7 +106,7 @@ test('a recording interrupted by a closed tab can be recovered', async ({ browse
   await app.close();
 
   const next = await ctx.newPage();
-  await next.goto('/');
+  await next.goto('/library');
   const notice = next.getByTestId('recovery-notice');
   await expect(notice).toBeVisible();
   await expect(notice).toContainText('We found an unfinished recording');

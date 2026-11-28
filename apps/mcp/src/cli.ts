@@ -12,7 +12,7 @@ async function pair(): Promise<void> {
   process.stderr.write(
     [
       'Pair Cuecast with this computer:',
-      `  1. Open ${config.webUrl} in Chrome and go to Settings > AI agents`,
+      `  1. Open ${config.webUrl} in Chrome and go to Settings > AI agent`,
       `  2. Paste this pairing code: ${config.pairingToken}`,
       '',
       `Config: ${config.path}`,

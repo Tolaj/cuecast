@@ -23,10 +23,22 @@ async function audit(page: Page, label: string) {
   }
 }
 
-test('home, empty library', async ({ page }) => {
+test('landing, empty library, privacy and terms', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Record it yourself/ })).toBeVisible();
-  await audit(page, 'home empty');
+  await expect(page.getByRole('heading', { name: /AI records the demo/ })).toBeVisible();
+  await audit(page, 'landing');
+  await page.goto('/library');
+  await expect(page.getByRole('heading', { name: 'Record the next demo.' })).toBeVisible();
+  await expect(page.getByText(/No recordings yet/)).toBeVisible();
+  await audit(page, 'library empty');
+  for (const [path, heading] of [
+    ['/privacy', 'Privacy'],
+    ['/terms', 'Terms'],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await audit(page, path);
+  }
 });
 
 test('home with recordings, share dialog and sign-in dialog', async ({ browser }) => {
@@ -63,14 +75,16 @@ test('viewer states: waiting, ready, not found', async ({ browser }) => {
   await sender.context().close();
 });
 
-test('dashboard and settings, signed in', async ({ browser }) => {
+test('library, recording page and settings, signed in', async ({ browser }) => {
   const page = await openSender(browser);
-  await seedAndShare(page, 1024, 'Dashboard audit');
-  await page.goto('/dashboard');
-  await expect(page.getByTestId('links-table')).toBeVisible();
-  await audit(page, 'dashboard');
+  const { id } = await seedAndShare(page, 1024, 'Library audit');
+  await expect(page.getByTestId('library').getByText('Online')).toBeVisible();
+  await audit(page, 'library');
+  await page.goto(`/library/${id}`);
+  await expect(page.getByTestId('share-link')).not.toHaveValue('');
+  await audit(page, 'recording page');
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Your AI agent' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI agent', exact: true })).toBeVisible();
   await audit(page, 'settings');
   await page.context().close();
 });
@@ -92,14 +106,11 @@ test('404 page is helpful and accessible', async ({ page }) => {
   await audit(page, '404');
 });
 
-test('dashboard explains when the API is unreachable instead of showing no links', async ({
-  browser,
-}) => {
+test('the library says when the API is unreachable', async ({ browser }) => {
   const page = await openSender(browser);
   await page.route('**/api/links', (route) => route.fulfill({ status: 502, body: 'Bad gateway' }));
-  await page.goto('/dashboard');
+  await page.reload();
   await expect(page.getByRole('heading', { name: "Can't reach Cuecast right now" })).toBeVisible();
-  await expect(page.getByText('No links yet')).toHaveCount(0);
-  await audit(page, 'dashboard api down');
+  await audit(page, 'library api down');
   await page.context().close();
 });

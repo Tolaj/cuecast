@@ -259,7 +259,7 @@ describe('tools', () => {
     const r = await call('cuecast_status');
     expect(r.isError).toBe(true);
     expect(textOf(r)).toContain(config.pairingToken);
-    expect(textOf(r)).toContain('Settings > AI agents');
+    expect(textOf(r)).toContain('Settings > AI agent');
   });
 
   it('records, marks, stops and exports to disk', async () => {

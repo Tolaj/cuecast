@@ -105,7 +105,7 @@ export default function PrivacyPage() {
         <List
           items={[
             'Delete a recording from your library to remove it from your device.',
-            'Delete a link from the dashboard to remove it and its view history.',
+            'Delete a link from your library to remove it and its view history.',
             'Expired links are removed 30 days after they expire.',
             'Settings, then Delete account, removes your account and everything stored with it.',
           ]}

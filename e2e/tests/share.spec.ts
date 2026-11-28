@@ -28,12 +28,12 @@ test('viewer in another browser context receives a byte-identical file', async (
   await expect(viewer.getByRole('heading', { name: 'Byte check' })).toBeVisible();
   await expect(viewer.getByRole('link', { name: /Download/ })).toBeVisible();
 
-  // The sender reports delivery; the dashboard shows the link online with one view.
+  // The sender reports delivery; the library shows the link online with one view.
   await expect.poll(async () => (await linkFromApi(sender, slug))?.viewCount).toBe(1);
-  await sender.goto('/dashboard');
-  const row = sender.locator(`tr[data-slug="${slug}"]`);
+  await sender.goto('/library');
+  const row = sender.locator(`[data-slug="${slug}"]`);
   await expect(row.getByText('Online')).toBeVisible();
-  await expect(row.locator('td').nth(2)).toHaveText('1');
+  await expect(row.getByText('1 view', { exact: true })).toBeVisible();
 
   await viewer.context().close();
   await sender.context().close();
@@ -64,7 +64,7 @@ test('viewer sees offline, then connects on its own when the sender comes online
   const { id, slug, sha256 } = await seedAndShare(sender, 256 * 1024, 'Comes online later');
 
   // Turn "keep sharing" off: the link stays valid but nobody is hosting it.
-  await sender.getByRole('button', { name: 'Stop sharing' }).click();
+  await sender.getByRole('switch', { name: 'Keep sharing: Comes online later' }).click();
   await expect.poll(async () => (await linkFromApi(sender, slug))?.online).toBe(false);
 
   const viewer = await openViewer(browser, slug);
@@ -91,12 +91,13 @@ test('a revoked link shows "revoked" to new viewers', async ({ browser }) => {
   const before = await openViewer(browser, slug);
   await receivedFile(before);
 
-  // Revoke from the dashboard menu, as a person would.
-  await sender.goto('/dashboard');
-  const row = sender.locator(`tr[data-slug="${slug}"]`);
+  // Revoke from the library, as a person would.
+  await sender.goto('/library');
+  const row = sender.locator(`[data-slug="${slug}"]`);
   sender.once('dialog', (d) => void d.accept());
-  await row.getByRole('button', { name: /More actions/ }).click();
-  await sender.getByRole('menuitem', { name: 'Revoke link' }).click();
+  const more = row.getByRole('button', { name: /^More for/ });
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+  await row.getByRole('button', { name: 'Revoke link' }).click();
   await expect(row.getByText('Revoked', { exact: true })).toBeVisible();
 
   const after = await openViewer(browser, slug);

@@ -44,7 +44,7 @@ export async function openSender(browser: Browser, { signedIn = true } = {}): Pr
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   if (signedIn) await signIn(page);
-  await page.goto('/');
+  await page.goto('/library');
   await page.waitForFunction(() => !!window.__cuecast);
   return page;
 }

@@ -108,7 +108,7 @@ test('an agent records a demo with markers over MCP and exports it', async ({ br
     expect(jsonOf<{ markers: unknown[] }>(got).markers).toHaveLength(2);
 
     // The recording is in the human's library, with both chapters.
-    await app.goto('/');
+    await app.goto('/library');
     const card = app.getByTestId('recording-card').first();
     await expect(card.getByLabel('Recording name')).toHaveValue('Agent demo');
 

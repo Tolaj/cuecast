@@ -40,7 +40,7 @@ export function registerTools(server: McpServer, bridge: Bridge, config: Cuecast
         ? `The Cuecast bridge couldn't start: ${bridge.listenError}`
         : [
             'No Cuecast tab or extension is connected, so nothing can be recorded yet.',
-            `Ask the human to open ${config.webUrl} in Chrome (or the Cuecast extension), go to Settings > AI agents,`,
+            `Ask the human to open ${config.webUrl} in Chrome (or the Cuecast extension), go to Settings > AI agent,`,
             `and paste this pairing code: ${config.pairingToken}`,
             'Pairing is needed once per browser. Then call cuecast_status to confirm.',
           ].join('\n'),
