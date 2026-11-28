@@ -1,3 +1,4 @@
+import { apiGet } from '@cuecast/api';
 import { formatDuration } from '@cuecast/core';
 import { publicLinkSchema, slugSchema } from '@cuecast/protocol';
 import type { Metadata } from 'next';
@@ -6,18 +7,16 @@ import { cache } from 'react';
 import { ViewerApp, type LinkInfo } from '@/components/ViewerApp';
 import { DEFAULT_OG_IMAGE } from '@/lib/og';
 
-const API_ORIGIN = process.env.API_ORIGIN ?? 'http://localhost:4000';
-
-/** Server-side lookup, shared by the page and its metadata within one request. */
+/** Server-side lookup (in-process, no HTTP hop), shared by the page and its metadata. */
 const getLinkInfo = cache(async (slug: string): Promise<LinkInfo> => {
   try {
-    const res = await fetch(`${API_ORIGIN}/links/${slug}/public`, { cache: 'no-store' });
+    const res = await apiGet(`/links/${slug}/public`);
     if (res.status === 404) return null;
-    if (!res.ok) return undefined;
-    const parsed = publicLinkSchema.safeParse(await res.json());
+    if (!res.body) return undefined;
+    const parsed = publicLinkSchema.safeParse(res.body);
     return parsed.success ? parsed.data : undefined;
   } catch {
-    // API unreachable: render the page anyway and let the client try to connect.
+    // Database unreachable: render the page anyway and let the client try to connect.
     return undefined;
   }
 });

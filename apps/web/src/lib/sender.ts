@@ -1,18 +1,26 @@
 'use client';
 
-import { ShareHost, thumbnailDataUrl, type LinkError, type ShareStatus } from '@cuecast/core';
+import {
+  ShareHost,
+  httpSenderSignaling,
+  thumbnailDataUrl,
+  type LinkError,
+  type ShareStatus,
+  type WakeMode,
+} from '@cuecast/core';
 import type { CreateLink, Link, UpdateLink } from '@cuecast/protocol';
 import { useSyncExternalStore } from 'react';
 import { api, refreshSession } from './api';
-import { WS_URL, getRtcConfig } from './config';
+import { getRtcConfig } from './config';
 import { getDeviceId } from './device';
+import { askForViewerAlerts, onViewerPush, subscribePush } from './push';
 import { refreshLibrary, store } from './library';
 import { getSession, subscribeSession } from './session';
 
 /**
- * The tab's single sender. It owns the WebSocket and hosts every link marked "Keep sharing" whose
- * recording lives in this browser. Only one tab per browser hosts at a time (Web Locks), so tabs
- * don't keep taking links from each other.
+ * The tab's single sender. It serves every link marked "Keep sharing" whose recording lives in this
+ * browser. Only one tab per browser serves at a time (Web Locks). The server wakes it with a Web
+ * Push when a viewer arrives; without notification permission it long-polls instead.
  */
 
 export interface SenderSnapshot {
@@ -24,6 +32,8 @@ export interface SenderSnapshot {
   /** This tab holds the sender lock. Other tabs show "sharing from another tab". */
   leader: boolean;
   online: boolean;
+  /** How viewers reach this tab: a push (no requests while idle) or a long-poll. */
+  wakeMode: WakeMode;
   errors: Record<string, string>;
   /** The last attempt to load links failed (API unreachable). Retried every 10 s. */
   linksError: boolean;
@@ -35,6 +45,7 @@ let snap: SenderSnapshot = {
   statuses: {},
   leader: false,
   online: false,
+  wakeMode: 'poll',
   errors: {},
   linksError: false,
 };
@@ -58,13 +69,20 @@ let host: ShareHost | null = null;
 let started = false;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
+const signaling = httpSenderSignaling((path, init) =>
+  fetch(`/api${path}`, { credentials: 'same-origin', cache: 'no-store', ...init }),
+);
+
 function getHost(): ShareHost {
   host ??= new ShareHost({
-    wsUrl: WS_URL,
+    signaling,
+    deviceId: getDeviceId(),
     getRtcConfig,
+    subscribePush,
     onUnauthenticated: refreshSession,
     onStatus: (s) => set({ statuses: { ...snap.statuses, [s.slug]: s } }),
     onConnectionChange: (online) => set({ online }),
+    onModeChange: (wakeMode) => set({ wakeMode }),
     onLinkError: (slug, error) => {
       const { [slug]: _gone, ...statuses } = snap.statuses;
       set({ statuses, errors: { ...snap.errors, [slug]: ERROR_COPY[error] } });
@@ -160,10 +178,18 @@ export function startSender(): void {
 
   subscribeSession(() => void refreshLinks());
   void refreshLinks();
-  // Keeps presence and view counts fresh on the dashboard.
-  pollTimer = setInterval(() => void refreshLinks(), 10_000);
+  onViewerPush(() => void host?.wake());
+  // View counts and link status, only while someone is looking. Viewers don't depend on this.
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') void refreshLinks();
+  }, 60_000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void refreshLinks();
+  });
   window.addEventListener('pagehide', () => {
     if (pollTimer) clearInterval(pollTimer);
+    // Lets viewers see right away that this browser has stopped sharing.
+    host?.stop();
   });
 }
 
@@ -179,6 +205,11 @@ const inflightShares = new Map<string, Promise<Link>>();
 
 /** Creates (or reuses) the link for a recording and starts hosting it. Requires sign-in. */
 export function shareRecording(recordingId: string): Promise<Link> {
+  // Asked during the click, so the browser can show the prompt. Allowing it switches this tab
+  // from polling to push, which costs nothing while nobody is watching.
+  void askForViewerAlerts().then((granted) => {
+    if (granted && host && host.wakeMode === 'poll') restartHost();
+  });
   // A double click or a remounted dialog shouldn't send two creates for the same recording.
   let p = inflightShares.get(recordingId);
   if (!p) {
@@ -226,6 +257,14 @@ export async function deleteLink(slug: string): Promise<void> {
   await api(`/links/${slug}`, { method: 'DELETE' });
   set({ links: snap.links.filter((l) => l.slug !== slug) });
   await reconcile();
+}
+
+/** Rebuilds the host, e.g. after notifications were allowed, so it registers for push. */
+export function restartHost(): void {
+  host?.stop();
+  host = null;
+  set({ statuses: {} });
+  void reconcile();
 }
 
 /** Call after the library changes so links for deleted recordings stop being hosted. */

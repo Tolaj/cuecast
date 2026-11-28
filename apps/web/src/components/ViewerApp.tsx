@@ -3,6 +3,7 @@
 import {
   ProgressivePlayback,
   ViewerClient,
+  httpViewerSignaling,
   extFor,
   msePlayableType,
   formatBytes,
@@ -24,7 +25,7 @@ import {
 } from '@cuecast/ui';
 import type { PublicLink } from '@cuecast/protocol';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { WS_URL, getRtcConfig } from '@/lib/config';
+import { getRtcConfig } from '@/lib/config';
 import { e2eEnabled, sha256Hex } from '@/lib/test-hooks';
 import { ViewerHeader } from './AppHeader';
 import { Player } from './Player';
@@ -56,7 +57,7 @@ export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
     // Revoked, expired and unknown links are final: no reason to open a connection.
     if (final) return;
     const client = new ViewerClient({
-      wsUrl: WS_URL,
+      signaling: httpViewerSignaling('/api'),
       slug,
       getRtcConfig,
       onState: (s) => {
@@ -220,12 +221,8 @@ function StatusCard({
   state: Exclude<ViewerState, { kind: 'ready' }>;
   onRetry: () => void;
 }) {
-  const retryMs =
-    state.kind === 'offline' || state.kind === 'sender-left'
-      ? state.retryInMs
-      : state.kind === 'refused'
-        ? state.retryInMs
-        : null;
+  // While waiting for an offline sender the page simply waits: no countdown to show.
+  const retryMs = state.kind === 'sender-left' || state.kind === 'refused' ? state.retryInMs : null;
   const left = useCountdown(retryMs, state);
   const countdown =
     left !== null ? (
@@ -276,11 +273,19 @@ function StatusCard({
             {state.kind === 'offline' ? 'Waiting for the sender' : 'The sender went offline'}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            {state.kind === 'offline'
-              ? "This recording lives on the sender's computer, not on a server. It can only be sent while they have Cuecast open. Leave this page open and it will start on its own."
-              : "The sender closed Cuecast before the video finished. Leave this page open and we'll start again when they're back."}
+            {state.kind === 'sender-left'
+              ? "The sender closed Cuecast before the video finished. Leave this page open and we'll start again when they're back."
+              : state.retryInMs === null
+                ? "The sender still hasn't opened Cuecast. The recording lives on their computer, so it can only be sent while Cuecast is open there."
+                : "This recording lives on the sender's computer, not on a server. It can only be sent while they have Cuecast open. Leave this page open and it will start on its own."}
           </p>
-          {countdown}
+          {state.kind === 'offline' && state.retryInMs === null ? (
+            <Button variant="ink" className="mt-6" onClick={onRetry}>
+              Try again
+            </Button>
+          ) : (
+            countdown
+          )}
         </Panel>
       );
     case 'refused':

@@ -1,7 +1,5 @@
 import { DEFAULT_ICE_SERVERS, rtcConfigSchema } from '@cuecast/protocol';
 
-export const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:4000/ws';
-
 let cached: { config: Promise<RTCConfiguration>; until: number } | null = null;
 
 /** STUN-only answers are reused for this long; TURN answers until 5 minutes before they expire. */

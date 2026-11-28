@@ -6,8 +6,6 @@ import type { NextConfig } from 'next';
 const rootEnv = resolve(import.meta.dirname, '../../.env');
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
-const apiOrigin = process.env.API_ORIGIN ?? 'http://localhost:4000';
-
 // The Content-Security-Policy header is set per request in src/proxy.ts (it carries a nonce).
 const securityHeaders = [
   { key: 'Referrer-Policy', value: 'no-referrer' },
@@ -24,13 +22,17 @@ const config: NextConfig = {
   poweredByHeader: false,
   // GOOGLE_CLIENT_ID is shared with the API and the extension; the browser needs it too.
   env: { NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? '' },
-  transpilePackages: ['@cuecast/core', '@cuecast/protocol', '@cuecast/ui'],
+  transpilePackages: ['@cuecast/api', '@cuecast/core', '@cuecast/protocol', '@cuecast/ui'],
+  // The test-only sign-in route is compiled out unless this build is for e2e or local testing.
+  compiler: {
+    define: {
+      'process.env.CUECAST_STRIP_TEST_AUTH': JSON.stringify(
+        process.env.NEXT_PUBLIC_TEST_LOGIN === '1' ? '0' : '1',
+      ),
+    },
+  },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
-  },
-  // Same-origin /api keeps auth cookies first-party. WebSockets connect to the API directly.
-  async rewrites() {
-    return [{ source: '/api/:path*', destination: `${apiOrigin}/:path*` }];
   },
 };
 

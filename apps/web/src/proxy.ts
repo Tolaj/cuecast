@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 const isDev = process.env.NODE_ENV !== 'production';
-const wsOrigin = new URL(process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:4000/ws').origin;
 const GOOGLE = 'https://accounts.google.com';
 
 /**
@@ -21,8 +20,8 @@ export function proxy(request: NextRequest) {
     "img-src 'self' blob: data:",
     "media-src 'self' blob:",
     "font-src 'self'",
-    // Signaling socket, Google sign-in, and the local cuecast-mcp bridge (any port).
-    `connect-src 'self' ${wsOrigin} ${GOOGLE}/gsi/ ws://127.0.0.1:*`,
+    // The API (same origin), Google sign-in, and the local cuecast-mcp bridge (any port).
+    `connect-src 'self' ${GOOGLE}/gsi/ ws://127.0.0.1:*`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
@@ -44,7 +43,7 @@ export const config = {
     {
       // Pages only: not the API rewrite, static files or icons.
       source:
-        '/((?!api|_next/static|_next/image|favicon.ico|icon.svg|icon-\\d+.png|apple-icon.png|og.png|manifest.webmanifest).*)',
+        '/((?!api|_next/static|_next/image|favicon.ico|icon.svg|icon-\\d+.png|apple-icon.png|og.png|manifest.webmanifest|sw.js).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },
