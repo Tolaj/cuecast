@@ -44,3 +44,29 @@ test('records a tab signed out and plays it back from the library', async ({ bro
 
   await ctx.close();
 });
+
+test('a recording can be discarded, and nothing is saved or offered for recovery', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext();
+  const target = await ctx.newPage();
+  await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+  const app = await ctx.newPage();
+  await app.goto('/library');
+  await app.getByRole('button', { name: 'Start recording' }).click();
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
+  await app.waitForTimeout(1500);
+  await app.getByRole('button', { name: 'Pause' }).click();
+  await expect(app.getByText('Paused', { exact: true }).first()).toBeVisible();
+
+  app.once('dialog', (d) => void d.accept());
+  await app.getByRole('button', { name: 'Discard' }).click();
+  await expect(app.getByText('Recording discarded.')).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Start recording' })).toBeVisible();
+  await expect(app.getByTestId('recording-card')).toHaveCount(0);
+
+  await app.reload();
+  await expect(app.getByText(/No recordings yet/)).toBeVisible();
+  await expect(app.getByText(/recover/i)).toHaveCount(0);
+  await ctx.close();
+});
