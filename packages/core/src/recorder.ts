@@ -130,10 +130,14 @@ export class ScreenRecorder {
       ...this.mixAudio(display, mic),
     ];
     const mimeType = pickMime((t) => MediaRecorder.isTypeSupported(t));
-    const recorder = new MediaRecorder(
-      new MediaStream(tracks),
-      mimeType ? { mimeType, videoBitsPerSecond: opts.videoBitsPerSecond ?? 5_000_000 } : {},
-    );
+    // A keyframe every second: MP4 fragments (and so the 1 s chunks saved for crash recovery,
+    // progressive playback and seeking) only flush at keyframes, which static screens rarely make.
+    // Non-standard Chrome option; other browsers ignore it.
+    const options = {
+      ...(mimeType ? { mimeType, videoBitsPerSecond: opts.videoBitsPerSecond ?? 5_000_000 } : {}),
+      videoKeyFrameIntervalDuration: 1000,
+    } as MediaRecorderOptions;
+    const recorder = new MediaRecorder(new MediaStream(tracks), options);
     this.recorder = recorder;
     this.chunks = [];
     this.markers = [];

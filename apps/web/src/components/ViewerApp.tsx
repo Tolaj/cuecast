@@ -90,6 +90,13 @@ export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
   const streaming =
     !!stream && !stream.failed && (state.kind === 'receiving' || state.kind === 'ready');
 
+  // Lets e2e tests watch progress (e.g. to drop the sender mid-transfer).
+  useEffect(() => {
+    if (state.kind === 'receiving' && e2eEnabled()) {
+      (window as unknown as { __cuecastProgress: number }).__cuecastProgress = state.received;
+    }
+  }, [state]);
+
   // Lets e2e tests compare the received file with the original without copying it out.
   useEffect(() => {
     if (state.kind !== 'ready' || !e2eEnabled()) return;

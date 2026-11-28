@@ -38,6 +38,10 @@ export function installTestHooks(): void {
       await refreshLibrary();
       return { id: rec.id, sha256: await sha256Hex(blob) };
     },
+    /** Ids of recordings in this browser, newest first. */
+    async ids() {
+      return (await store.list()).map((r) => r.id);
+    },
     async digest(id: string) {
       const r = await store.get(id);
       return r ? sha256Hex(r.blob) : null;
