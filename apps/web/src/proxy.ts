@@ -43,7 +43,8 @@ export const config = {
   matcher: [
     {
       // Pages only: not the API rewrite, static files or icons.
-      source: '/((?!api|_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png).*)',
+      source:
+        '/((?!api|_next/static|_next/image|favicon.ico|icon.svg|icon-\\d+.png|apple-icon.png|og.png|manifest.webmanifest).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

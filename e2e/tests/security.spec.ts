@@ -35,3 +35,13 @@ test('security headers on every page', async ({ page }) => {
   expect(h['referrer-policy']).toBe('no-referrer');
   expect(h['x-powered-by']).toBeUndefined();
 });
+
+test('default link preview and web manifest', async ({ page, request }) => {
+  await page.goto('/');
+  const og = await page.locator('meta[property="og:image"]').getAttribute('content');
+  expect(og).toMatch(/\/og\.png$/);
+  const img = await request.get(new URL(og!).pathname);
+  expect(img.headers()['content-type']).toBe('image/png');
+  const manifest = await request.get('/manifest.webmanifest');
+  expect((await manifest.json()).icons).toHaveLength(2);
+});
