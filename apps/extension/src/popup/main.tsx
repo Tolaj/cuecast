@@ -1,7 +1,7 @@
 import { formatBytes, formatDuration } from '@cuecast/core';
 import { BRIDGE_DEFAULT_PORT, type Me } from '@cuecast/protocol';
 import { Button, Logo, MarkerIcon, PauseIcon, PlayIcon, ScreenIcon, Switch, cx } from '@cuecast/ui';
-import { StrictMode, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN } from '../shared/config';
 import { call, type ExtState } from '../shared/messages';
@@ -16,6 +16,21 @@ const agentLabel = (a: string) => AGENT_NAMES[a.toLowerCase()] ?? a;
 
 function openLibrary() {
   void chrome.tabs.create({ url: chrome.runtime.getURL('library.html') });
+  window.close();
+}
+
+/** The offscreen recorder can't prompt, so the grant has to exist before recording starts. */
+async function micGranted(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+    return status.state === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+function openMicPermission() {
+  void chrome.tabs.create({ url: chrome.runtime.getURL('permission.html') });
   window.close();
 }
 
@@ -112,8 +127,20 @@ function Popup() {
 function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) {
   const [audio, setAudio] = usePref('audio', true);
   const [mic, setMic] = usePref('mic', false);
+  const [micAllowed, setMicAllowed] = useState(true);
+  useEffect(() => {
+    if (mic) void micGranted().then(setMicAllowed);
+  }, [mic]);
+  const toggleMic = async (on: boolean) => {
+    setMic(on);
+    if (on && !(await micGranted())) openMicPermission();
+  };
   const record = (source: 'tab' | 'screen') =>
     run(async () => {
+      if (mic && !(await micGranted())) {
+        openMicPermission();
+        return;
+      }
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       await call({
         target: 'background',
@@ -143,10 +170,22 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
           Tab audio
         </label>
         <label className="flex flex-1 items-center gap-2 rounded-lg border border-line px-3 py-2">
-          <Switch checked={mic} onChange={setMic} label="Microphone" />
+          <Switch checked={mic} onChange={(on) => void toggleMic(on)} label="Microphone" />
           Microphone
         </label>
       </div>
+      {mic && !micAllowed && (
+        <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted">
+          Chrome needs your OK once before Cuecast can use the microphone.{' '}
+          <button
+            type="button"
+            onClick={openMicPermission}
+            className="font-medium text-ink underline underline-offset-2"
+          >
+            Allow microphone
+          </button>
+        </p>
+      )}
     </>
   );
 }

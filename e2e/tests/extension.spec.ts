@@ -160,6 +160,24 @@ test.describe('Chrome extension', () => {
     }
   });
 
+  test('the microphone permission page grants the extension origin', async () => {
+    const ctx = await launchWithExtension();
+    try {
+      const page = await ctx.newPage();
+      // The fake media UI answers Chrome's prompt with "Allow".
+      await page.goto(`chrome-extension://${EXT_ID}/permission.html`);
+      await expect(page.getByRole('status')).toHaveText('Microphone allowed');
+      const popup = await extensionPage(ctx);
+      const state = await popup.evaluate(
+        async () =>
+          (await navigator.permissions.query({ name: 'microphone' as PermissionName })).state,
+      );
+      expect(state).toBe('granted');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test('popup and library pass the accessibility audit', async () => {
     const ctx = await launchWithExtension();
     try {

@@ -1,16 +1,35 @@
 import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vite';
 
-// Four entry points: the background service worker, the offscreen document (recording, sharing
-// and the MCP bridge live here because service workers can't run MediaRecorder or WebRTC), and
-// two pages. The worker must keep a fixed name because the manifest points at it.
+/**
+ * The manifest's `key` pins the unpacked extension's ID for development. The Chrome Web Store
+ * assigns its own ID and rejects uploads with a key, so store builds drop it.
+ */
+function storeManifest(): Plugin {
+  return {
+    name: 'cuecast-store-manifest',
+    apply: 'build',
+    closeBundle() {
+      if (process.env.CUECAST_STORE_BUILD !== '1') return;
+      const path = resolve(__dirname, 'dist/manifest.json');
+      const manifest = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+      delete manifest.key;
+      writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
+    },
+  };
+}
+
+// Entry points: the background service worker, the offscreen document (recording, sharing and
+// the MCP bridge live here because service workers can't run MediaRecorder or WebRTC), and the
+// pages (popup, library, one-time microphone permission). The worker must keep a fixed name because the manifest points at it.
 export default defineConfig({
   root: resolve(__dirname, 'src'),
   publicDir: resolve(__dirname, 'public'),
   envDir: __dirname,
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), storeManifest()],
   build: {
     outDir: resolve(__dirname, 'dist'),
     emptyOutDir: true,
@@ -24,6 +43,7 @@ export default defineConfig({
         offscreen: resolve(__dirname, 'src/offscreen.html'),
         popup: resolve(__dirname, 'src/popup.html'),
         library: resolve(__dirname, 'src/library.html'),
+        permission: resolve(__dirname, 'src/permission.html'),
       },
       output: {
         entryFileNames: (chunk) =>
