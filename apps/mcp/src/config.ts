@@ -5,8 +5,11 @@ import { join } from 'node:path';
 import { BRIDGE_DEFAULT_PORT, pairingTokenSchema } from '@cuecast/protocol';
 import { z } from 'zod';
 
-/** Web origins allowed to connect when nothing else is configured. */
-export const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:3000'];
+/** The Cuecast extension's fixed ID (from the public key in its manifest). */
+export const EXTENSION_ORIGIN = 'chrome-extension://bellaghpfgphillbcbooimdnhejkhghp';
+
+/** Origins allowed to connect when nothing else is configured: the web app and the extension. */
+export const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:3000', EXTENSION_ORIGIN];
 
 const configSchema = z.object({
   pairingToken: pairingTokenSchema,
@@ -58,7 +61,7 @@ export async function loadConfig(
   return {
     ...stored,
     port: env.CUECAST_BRIDGE_PORT ? Number(env.CUECAST_BRIDGE_PORT) : stored.port,
-    allowedOrigins: [...new Set([...stored.allowedOrigins, ...extraOrigins])],
+    allowedOrigins: [...new Set([...stored.allowedOrigins, EXTENSION_ORIGIN, ...extraOrigins])],
     webUrl: env.CUECAST_WEB_URL ?? stored.webUrl,
     path,
   };

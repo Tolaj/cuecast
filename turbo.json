@@ -4,7 +4,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": ["NEXT_PUBLIC_*", "API_ORIGIN", "WEB_ORIGIN"]
+      "env": ["NEXT_PUBLIC_*", "API_ORIGIN", "WEB_ORIGIN", "VITE_*"]
     },
     "dev": {
       "cache": false,

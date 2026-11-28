@@ -10,6 +10,13 @@ export interface StartOptions {
   systemAudio?: boolean;
   mic?: boolean;
   videoBitsPerSecond?: number;
+  /**
+   * A stream the caller already captured (the extension's tabCapture). Skips the picker.
+   * The recorder takes ownership and stops its tracks when recording ends.
+   */
+  stream?: MediaStream;
+  /** Play captured tab audio back to the user (tabCapture mutes the tab). */
+  monitorAudio?: boolean;
 }
 
 export interface RecordingResult {
@@ -97,19 +104,21 @@ export class ScreenRecorder {
   async start(opts: StartOptions = {}): Promise<void> {
     if (this._state !== 'idle') throw new Error('Already recording');
 
-    const display = await navigator.mediaDevices.getDisplayMedia({
-      video: {
-        frameRate: { ideal: 30 },
-        ...(opts.source ? { displaySurface: DISPLAY_SURFACE[opts.source] } : {}),
-      },
-      audio: !!opts.systemAudio,
-      // Non-standard Chrome hints. Unknown keys are ignored by other browsers.
-      ...({
-        selfBrowserSurface: 'exclude',
-        surfaceSwitching: 'include',
-        systemAudio: opts.systemAudio ? 'include' : 'exclude',
-      } as object),
-    });
+    const display =
+      opts.stream ??
+      (await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          frameRate: { ideal: 30 },
+          ...(opts.source ? { displaySurface: DISPLAY_SURFACE[opts.source] } : {}),
+        },
+        audio: !!opts.systemAudio,
+        // Non-standard Chrome hints. Unknown keys are ignored by other browsers.
+        ...({
+          selfBrowserSurface: 'exclude',
+          surfaceSwitching: 'include',
+          systemAudio: opts.systemAudio ? 'include' : 'exclude',
+        } as object),
+      }));
     this.streams.push(display);
 
     let mic: MediaStream | null = null;
@@ -127,7 +136,7 @@ export class ScreenRecorder {
 
     const tracks: MediaStreamTrack[] = [
       ...display.getVideoTracks(),
-      ...this.mixAudio(display, mic),
+      ...this.mixAudio(display, mic, !!opts.monitorAudio),
     ];
     const mimeType = pickMime((t) => MediaRecorder.isTypeSupported(t));
     // A keyframe every second: MP4 fragments (and so the 1 s chunks saved for crash recovery,
@@ -199,17 +208,25 @@ export class ScreenRecorder {
     return this.stopPromise;
   }
 
-  private mixAudio(display: MediaStream, mic: MediaStream | null): MediaStreamTrack[] {
+  private mixAudio(
+    display: MediaStream,
+    mic: MediaStream | null,
+    monitor: boolean,
+  ): MediaStreamTrack[] {
     const sources = [display, mic].filter(
       (s): s is MediaStream => !!s && s.getAudioTracks().length > 0,
     );
     if (sources.length === 0) return [];
-    if (sources.length === 1) return sources[0]!.getAudioTracks();
+    if (sources.length === 1 && !monitor) return sources[0]!.getAudioTracks();
     // MediaRecorder records only one audio track, so tab/system audio and mic are mixed into one.
     const ctx = new AudioContext();
     this.audioCtx = ctx;
     const dest = ctx.createMediaStreamDestination();
     for (const s of sources) ctx.createMediaStreamSource(s).connect(dest);
+    // Chrome mutes a tab while tabCapture records it; play its audio back so the user still hears it.
+    if (monitor && display.getAudioTracks().length) {
+      ctx.createMediaStreamSource(display).connect(ctx.destination);
+    }
     return dest.stream.getAudioTracks();
   }
 

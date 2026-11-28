@@ -40,6 +40,8 @@ export default defineConfig({
       cwd: '..',
       env: {
         WEB_ORIGIN: WEB,
+        // The unpacked extension's fixed ID (manifest key).
+        EXTRA_ORIGINS: 'chrome-extension://bellaghpfgphillbcbooimdnhejkhghp',
         JOIN_RATE_PER_MINUTE: '1000',
         MONGODB_URL: process.env.MONGODB_URL ?? 'mongodb://localhost:27017',
         MONGODB_DB: 'cuecast-e2e',

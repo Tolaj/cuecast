@@ -1,0 +1,225 @@
+import {
+  RecordingStore,
+  ScreenRecorder,
+  baseMime,
+  captureFrame,
+  defaultRecordingName,
+  makeThumbnail,
+  type CaptureSource,
+  type RecordingResult,
+  type StoredRecording,
+} from '@cuecast/core';
+import type { Marker } from '@cuecast/protocol';
+
+/**
+ * The extension's recorder. Recordings live in the extension's own IndexedDB (separate from the
+ * web app's). Chunks are written as they arrive so a crash can be recovered from the library page.
+ */
+
+export const store = new RecordingStore('cuecast');
+
+export class RecordingError extends Error {
+  constructor(
+    readonly code: 'already-recording' | 'not-recording' | 'picker-cancelled' | 'internal',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface RecordingStatus {
+  state: 'idle' | 'starting' | 'recording' | 'paused' | 'stopping';
+  elapsedMs: number;
+  markers: Marker[];
+  agent: string | null;
+}
+
+let status: RecordingStatus = { state: 'idle', elapsedMs: 0, markers: [], agent: null };
+let onChange: (s: RecordingStatus) => void = () => {};
+let recorder: ScreenRecorder | null = null;
+let ticker: ReturnType<typeof setInterval> | null = null;
+let pendingTitle: string | undefined;
+const stopWaiters: ((r: StoredRecording | null) => void)[] = [];
+let crash: { id: string; chain: Promise<void> } | null = null;
+
+export function onRecordingChange(fn: (s: RecordingStatus) => void): void {
+  onChange = fn;
+}
+
+export const getRecordingStatus = (): RecordingStatus => ({
+  ...status,
+  elapsedMs: recorder?.elapsedMs ?? status.elapsedMs,
+});
+
+function set(patch: Partial<RecordingStatus>): void {
+  status = { ...status, ...patch };
+  onChange(getRecordingStatus());
+}
+
+async function persist(
+  result: RecordingResult,
+  title: string | undefined,
+): Promise<StoredRecording | null> {
+  if (!result.blob.size) return null;
+  const createdAt = Date.now();
+  const rec: StoredRecording = {
+    id: crypto.randomUUID(),
+    name: title?.trim() || defaultRecordingName(createdAt),
+    createdAt,
+    durationMs: result.durationMs,
+    mime: result.mime,
+    codecMime: result.codecMime,
+    size: result.blob.size,
+    markers: result.markers,
+    blob: result.blob,
+    thumb: await makeThumbnail(result.blob).catch(() => null),
+  };
+  await store.save(rec);
+  return rec;
+}
+
+function getRecorder(): ScreenRecorder {
+  recorder ??= new ScreenRecorder({
+    onStateChange: (state) => {
+      set({ state });
+      if (ticker) clearInterval(ticker);
+      ticker = null;
+      if (state === 'recording') ticker = setInterval(() => set({}), 1000);
+    },
+    onChunk: (chunk, index) => {
+      const c = crash;
+      const r = recorder;
+      if (!c || !r) return;
+      const progress = { elapsedMs: Math.round(r.elapsedMs), markers: [...r.currentMarkers] };
+      c.chain = c.chain
+        .then(() => store.putPendingChunk(c.id, index, chunk, progress))
+        .catch(() => {});
+    },
+    onStop: (result) => {
+      const title = pendingTitle;
+      pendingTitle = undefined;
+      const c = crash;
+      crash = null;
+      set({ markers: [], elapsedMs: 0, agent: null });
+      void persist(result, title)
+        .catch(() => null)
+        .then(async (rec) => {
+          if (c)
+            await c.chain.then(() => (rec ? store.deletePending(c.id) : undefined)).catch(() => {});
+          for (const w of stopWaiters.splice(0)) w(rec);
+        });
+    },
+  });
+  return recorder;
+}
+
+/**
+ * Opens a stream id from the service worker: tabCapture (`tab`) or Chrome's desktop picker
+ * (`desktop`). Without an id, the recorder falls back to getDisplayMedia.
+ */
+async function captureStream(
+  streamId: string | undefined,
+  kind: 'tab' | 'desktop' | undefined,
+  audio: boolean,
+) {
+  if (!streamId) return undefined;
+  const mandatory = { chromeMediaSource: kind ?? 'tab', chromeMediaSourceId: streamId };
+  return navigator.mediaDevices.getUserMedia({
+    video: { mandatory } as MediaTrackConstraints,
+    audio: audio ? ({ mandatory } as MediaTrackConstraints) : false,
+  });
+}
+
+export async function startRecording(opts: {
+  source: CaptureSource;
+  streamId?: string | undefined;
+  streamKind?: 'tab' | 'desktop' | undefined;
+  canRequestAudio?: boolean | undefined;
+  audio: boolean;
+  mic: boolean;
+  title?: string | undefined;
+  agent?: string | undefined;
+}): Promise<void> {
+  const r = getRecorder();
+  if (r.state !== 'idle') throw new RecordingError('already-recording', 'Already recording');
+  set({ state: 'starting' });
+  try {
+    // Desktop streams only carry audio if the user ticked "Share audio" in the picker.
+    const wantAudio = opts.audio && (opts.streamKind !== 'desktop' || !!opts.canRequestAudio);
+    const stream = await captureStream(opts.streamId, opts.streamKind, wantAudio);
+    await r.start({
+      source: opts.source,
+      systemAudio: opts.audio,
+      mic: opts.mic,
+      // Only tabCapture mutes the source tab, so only it needs playback.
+      ...(stream ? { stream, monitorAudio: opts.streamKind === 'tab' } : {}),
+    });
+  } catch (e) {
+    set({ state: 'idle' });
+    if (e instanceof RecordingError) throw e;
+    const name = (e as DOMException).name;
+    if (name === 'NotAllowedError' || name === 'AbortError') {
+      throw new RecordingError(
+        'picker-cancelled',
+        `Nothing was chosen to record (${(e as Error).message || name}).`,
+      );
+    }
+    throw new RecordingError('internal', (e as Error).message);
+  }
+  pendingTitle = opts.title;
+  const id = crypto.randomUUID();
+  crash = {
+    id,
+    chain: store
+      .beginPending({
+        id,
+        startedAt: Date.now(),
+        updatedAt: Date.now(),
+        mime: baseMime(r.mimeType),
+        codecMime: r.mimeType || undefined,
+        title: opts.title,
+        markers: [],
+        elapsedMs: 0,
+        chunkCount: 0,
+      })
+      .catch(() => {}),
+  };
+  set({ markers: [], agent: opts.agent ?? null });
+}
+
+function live(): ScreenRecorder {
+  const r = recorder;
+  if (!r || (r.state !== 'recording' && r.state !== 'paused')) {
+    throw new RecordingError('not-recording', 'Nothing is being recorded.');
+  }
+  return r;
+}
+
+export function addMarker(label?: string): Marker {
+  const r = live();
+  const m = r.addMarker(label?.trim() || `Marker ${r.currentMarkers.length + 1}`);
+  set({ markers: [...r.currentMarkers] });
+  const c = crash;
+  if (c) {
+    const markers = [...r.currentMarkers];
+    c.chain = c.chain.then(() => store.updatePending(c.id, { markers })).catch(() => {});
+  }
+  return m;
+}
+
+export const pauseRecording = () => live().pause();
+export const resumeRecording = () => live().resume();
+
+export function stopRecording(): Promise<StoredRecording | null> {
+  const r = live();
+  const saved = new Promise<StoredRecording | null>((resolve) => stopWaiters.push(resolve));
+  void r.stop().catch(() => {});
+  return saved;
+}
+
+export async function screenshot() {
+  const track = live().videoTrack;
+  if (!track || track.readyState !== 'live')
+    throw new RecordingError('not-recording', 'The capture has ended.');
+  return captureFrame(track);
+}

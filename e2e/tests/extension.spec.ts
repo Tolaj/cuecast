@@ -1,0 +1,161 @@
+import { mkdtemp, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { CAPTURE_TARGET_TITLE } from '../playwright.config';
+import { receivedFile } from './helpers';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const EXT_DIR = resolve(here, '../../apps/extension/dist');
+const MCP_DIR = resolve(here, '../../apps/mcp');
+const EXT_ID = 'bellaghpfgphillbcbooimdnhejkhghp';
+const BRIDGE_PORT = 47851;
+
+type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean };
+const textOf = (r: ToolResult) => r.content.map((c) => c.text ?? '').join('\n');
+const jsonOf = <T>(r: ToolResult): T =>
+  JSON.parse(textOf(r).split('\n\n').slice(1).join('\n\n')) as T;
+
+/** Chromium with the unpacked extension. Extensions need a persistent profile. */
+async function launchWithExtension(): Promise<BrowserContext> {
+  const profile = await mkdtemp(join(tmpdir(), 'cuecast-ext-profile-'));
+  const ctx = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      `--disable-extensions-except=${EXT_DIR}`,
+      `--load-extension=${EXT_DIR}`,
+      '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream',
+      `--auto-select-tab-capture-source-by-title=${CAPTURE_TARGET_TITLE}`,
+      '--enable-usermedia-screen-capturing',
+      '--allow-http-screen-capture',
+      // Chrome's desktop picker (desktopCapture) picks the capture target tab by its title.
+      `--auto-select-desktop-capture-source=${CAPTURE_TARGET_TITLE}`,
+    ],
+  });
+  // The worker starts the offscreen document on install.
+  if (!ctx.serviceWorkers().length) await ctx.waitForEvent('serviceworker');
+  return ctx;
+}
+
+/** Any extension page can message the worker and the offscreen document. */
+async function extensionPage(ctx: BrowserContext): Promise<Page> {
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${EXT_ID}/popup.html`);
+  return page;
+}
+
+async function send<T>(page: Page, msg: object): Promise<T> {
+  const reply = await page.evaluate(async (m) => chrome.runtime.sendMessage(m), msg);
+  const r = reply as { ok: boolean; result?: T; error?: string };
+  if (!r?.ok) throw new Error(`Extension replied with an error: ${r?.error}`);
+  return r.result as T;
+}
+
+// Headless Chromium can't produce frames for the extension's capture paths (tabCapture needs a real
+// toolbar click; desktop capture times out), so these tests seed a recording and cover everything
+// around capture: pairing, the MCP bridge as client "extension", sign-in, sharing and export.
+test.describe('Chrome extension', () => {
+  test('an agent drives the extension over MCP with no Cuecast tab open', async () => {
+    test.setTimeout(120_000);
+    const home = await mkdtemp(join(tmpdir(), 'cuecast-ext-home-'));
+    const exportDir = await mkdtemp(join(tmpdir(), 'cuecast-ext-export-'));
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [join(MCP_DIR, 'node_modules/tsx/dist/cli.mjs'), join(MCP_DIR, 'src/cli.ts')],
+      env: {
+        ...(process.env as Record<string, string>),
+        CUECAST_HOME: home,
+        CUECAST_BRIDGE_PORT: String(BRIDGE_PORT),
+      },
+      stderr: 'pipe',
+    });
+    const client = new Client({ name: 'claude-code', version: 'e2e' });
+    await client.connect(transport);
+    const call = async (name: string, args: Record<string, unknown> = {}) =>
+      (await client.callTool({ name, arguments: args })) as ToolResult;
+
+    const ctx = await launchWithExtension();
+    try {
+      const code = textOf(await call('cuecast_status')).match(/cc_pair_[A-Za-z0-9_-]+/)![0];
+      const ext = await extensionPage(ctx);
+      await send(ext, { target: 'offscreen', type: 'bridge.pair', code, port: BRIDGE_PORT });
+      const size = 3 * 1024 * 1024 + 5;
+      const { id } = await send<{ id: string }>(ext, {
+        target: 'offscreen',
+        type: 'e2e.seed',
+        size,
+        name: 'Extension clip',
+      });
+      // Every extension page can close; the offscreen document keeps the bridge up.
+      await ext.close();
+
+      await expect
+        .poll(async () => textOf(await call('cuecast_status')))
+        .toContain('Client: extension');
+      const listed = await call('cuecast_list_recordings');
+      expect(textOf(listed)).toContain('Extension clip');
+
+      const exported = await call('cuecast_export_recording', { recordingId: id, path: exportDir });
+      expect(exported.isError, textOf(exported)).toBeFalsy();
+      const { path } = jsonOf<{ path: string }>(exported);
+      expect(path).toMatch(/Extension clip\.webm$/);
+      expect((await stat(path)).size).toBe(size);
+
+      // Not signed in: share links explain what to do.
+      expect(textOf(await call('cuecast_create_share_link', { recordingId: id }))).toContain(
+        'signed-in account',
+      );
+    } finally {
+      await ctx.close();
+      await client.close();
+    }
+  });
+
+  test('signs in, shares a recording, and a normal browser watches it', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const ctx = await launchWithExtension();
+    try {
+      const ext = await extensionPage(ctx);
+      const { user } = await send<{ user: { email: string } }>(ext, {
+        target: 'background',
+        type: 'auth.testSignIn',
+        email: `ext-${Date.now()}@example.com`,
+      });
+      expect(user.email).toMatch(/^ext-/);
+      expect(
+        (await send<{ user: unknown }>(ext, { target: 'background', type: 'auth.status' })).user,
+      ).toBeTruthy();
+
+      const size = 2 * 1024 * 1024 + 9;
+      const { id } = await send<{ id: string }>(ext, {
+        target: 'offscreen',
+        type: 'e2e.seed',
+        size,
+        name: 'Shared from the extension',
+      });
+      // Bearer-token API call + WebSocket `auth` message + host by slug.
+      const link = await send<{ url: string; slug: string }>(ext, {
+        target: 'offscreen',
+        type: 'share',
+        recordingId: id,
+      });
+      expect(link.url).toContain(`/v/${link.slug}`);
+      await ext.close();
+
+      const viewerCtx = await browser.newContext();
+      const viewer = await viewerCtx.newPage();
+      await viewer.goto(`/v/${link.slug}`);
+      await expect(viewer).toHaveTitle('Shared from the extension · Cuecast');
+      const got = await receivedFile(viewer);
+      expect(got).toMatchObject({ size, complete: true });
+      await viewerCtx.close();
+    } finally {
+      await ctx.close();
+    }
+  });
+});

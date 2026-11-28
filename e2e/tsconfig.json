@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "lib": ["ES2023", "DOM"], "noEmit": true, "types": ["node"] },
+  "compilerOptions": { "lib": ["ES2023", "DOM"], "noEmit": true, "types": ["node", "chrome"] },
   "include": ["tests", "playwright.config.ts"]
 }

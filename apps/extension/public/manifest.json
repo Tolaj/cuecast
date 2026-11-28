@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Cuecast",
+  "short_name": "Cuecast",
+  "description": "Record your screen and keep it on your device. Share by link, peer to peer. Works with AI agents through MCP.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1dhJekcJBd94Go3xZlSbsHBrXmmcIzaj6E8IsLErtyVRSI78HYmbJiFUOokvVJs43mHCq2UZW4qB+69EHnfL863VCddQi7YqrpV8b+GT46V/5RR47X7LvcihXCi8p0r4oZ/k4EP7QzCEX1PQQp0W3Bgx5yZcUrHpVgit7utbGgnTPJY22SaZJ6ZdmKMrIBXgF88RfQFGDHv1+tanC0lS4gxqMQnlA1MRCgTn8gA7YW5SH6nMkQqkiK4YS0PAddRnlv4lQFpXZy4wi7OnVfnxgsUVBKH8y2nZ3HK1ldXTjsIqxi4P5vNh5Wtiu6z48nHup41iPgBhQ/7A6qIvwy5dWwIDAQAB",
+  "permissions": ["tabCapture", "desktopCapture", "offscreen", "storage", "identity", "activeTab"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Cuecast",
+    "default_icon": {
+      "16": "icons/icon-dark-16.png",
+      "32": "icons/icon-dark-32.png",
+      "48": "icons/icon-dark-48.png",
+      "128": "icons/icon-dark-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-dark-16.png",
+    "32": "icons/icon-dark-32.png",
+    "48": "icons/icon-dark-48.png",
+    "128": "icons/icon-dark-128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  }
+}
