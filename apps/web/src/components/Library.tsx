@@ -17,7 +17,7 @@ import { toast } from '@/lib/toast';
 import { PlayerDialog } from './PlayerDialog';
 import { ShareDialog } from './ShareDialog';
 import { SignInDialog } from './SignInDialog';
-import { StorageLine } from './SidePanels';
+import { KeepRecordingsButton, StorageLine } from './SidePanels';
 import { useObjectUrl } from './useObjectUrl';
 
 export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
@@ -68,17 +68,20 @@ export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
             <StorageLine />
           </div>
         </div>
-        <label className="relative">
-          <span className="sr-only">Search recordings</span>
-          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search"
-            className="h-10 w-64 rounded-full bg-surface pl-10 pr-4 text-sm placeholder:text-faint"
-          />
-        </label>
+        <div className="flex items-center gap-2">
+          <KeepRecordingsButton />
+          <label className="relative">
+            <span className="sr-only">Search recordings</span>
+            <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search"
+              className="h-10 w-64 rounded-full bg-surface pl-10 pr-4 text-sm placeholder:text-faint"
+            />
+          </label>
+        </div>
       </div>
 
       {visible.length === 0 ? (
