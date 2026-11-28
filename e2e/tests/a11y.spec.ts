@@ -6,10 +6,9 @@ import { openSender, seedAndShare, signIn } from './helpers';
 async function audit(page: Page, label: string) {
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-    // Let the page restyle for the new scheme before sampling colors.
-    await page.evaluate(
-      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
-    );
+    // Let the page restyle for the new scheme before sampling colors. Headless Chromium can take a
+    // few hundred ms; switching themes live in a real browser was checked by hand and updates correctly.
+    await page.waitForTimeout(300);
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();

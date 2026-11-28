@@ -55,7 +55,7 @@ export function AgentPickerPrompt() {
     <div
       role="alertdialog"
       aria-labelledby="agent-picker-title"
-      className="fixed bottom-5 right-5 z-40 w-[360px] rounded-card border border-line bg-surface p-5 shadow-2xl"
+      className="fixed bottom-5 right-5 z-40 w-[360px] rounded-card border border-line bg-surface p-5 text-ink shadow-2xl"
     >
       <p id="agent-picker-title" className="text-sm font-semibold">
         {agentLabel(pendingAgentStart.agent)} wants to record{' '}

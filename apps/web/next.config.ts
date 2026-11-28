@@ -1,35 +1,9 @@
 import type { NextConfig } from 'next';
 
-const isDev = process.env.NODE_ENV !== 'production';
 const apiOrigin = process.env.API_ORIGIN ?? 'http://localhost:4000';
-const wsUrl = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:4000/ws';
-const wsOrigin = new URL(wsUrl).origin;
 
-// Google Identity Services is the only third-party script, loaded on demand for sign-in.
-const GOOGLE = 'https://accounts.google.com';
-
-// WebRTC itself isn't governed by CSP; we only need to allow the signaling socket,
-// blob: URLs for local playback, and data:/blob: images for thumbnails.
-// TODO(phase 6): move script-src to per-request nonces and drop 'unsafe-inline'.
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} ${GOOGLE}/gsi/client`,
-  `style-src 'self' 'unsafe-inline' ${GOOGLE}/gsi/style`,
-  `frame-src ${GOOGLE}/gsi/`,
-  "img-src 'self' blob: data:",
-  "media-src 'self' blob:",
-  "font-src 'self'",
-  // ws://127.0.0.1:* is the local cuecast-mcp bridge (any port, configurable by the user).
-  `connect-src 'self' ${wsOrigin} ${GOOGLE}/gsi/ ws://127.0.0.1:*`,
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join('; ');
-
+// The Content-Security-Policy header is set per request in src/proxy.ts (it carries a nonce).
 const securityHeaders = [
-  { key: 'Content-Security-Policy', value: csp },
   { key: 'Referrer-Policy', value: 'no-referrer' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Frame-Options', value: 'DENY' },

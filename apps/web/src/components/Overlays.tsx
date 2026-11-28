@@ -22,7 +22,7 @@ export function SharingIndicator({ recording }: { recording: boolean }) {
   return (
     <div
       role="status"
-      className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line bg-surface py-2 pl-4 pr-2 text-sm shadow-lg shadow-black/5"
+      className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line bg-surface text-ink py-2 pl-4 pr-2 text-sm shadow-lg shadow-black/5"
     >
       <StatusDot tone="ok" pulse />
       <span>
@@ -52,7 +52,7 @@ export function Toasts() {
         <div
           key={t.id}
           role={t.tone === 'error' ? 'alert' : 'status'}
-          className="pointer-events-auto flex max-w-sm items-center gap-3 rounded-full border border-line bg-surface py-2 pl-4 pr-2 text-sm shadow-lg shadow-black/5"
+          className="pointer-events-auto flex max-w-sm items-center gap-3 rounded-full border border-line bg-surface text-ink py-2 pl-4 pr-2 text-sm shadow-lg shadow-black/5"
         >
           <StatusDot tone={t.tone === 'error' ? 'danger' : t.tone === 'warn' ? 'warn' : 'ok'} />
           <span>{t.text}</span>
