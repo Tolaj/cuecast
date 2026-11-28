@@ -32,12 +32,9 @@ const bool = z
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    HOST: z.string().default('0.0.0.0'),
-    PORT: z.coerce.number().int().positive().default(4000),
-
     /** Public URL of the web app. Share links are built from it. */
     WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
-    /** Extra origins allowed for CORS and WebSockets, e.g. chrome-extension://<id>. */
+    /** Extra origins allowed for CORS, e.g. chrome-extension://<id>. */
     EXTRA_ORIGINS: csv,
 
     MONGODB_URL: z.string().default('mongodb://localhost:27017'),
@@ -50,11 +47,18 @@ const envSchema = z
     /** More client IDs to accept, comma-separated (e.g. a separate extension client). */
     GOOGLE_CLIENT_IDS: csv,
 
-    /** Path prefix the browser uses to reach the API. "/api" when proxied through the web app. */
-    COOKIE_PATH_PREFIX: z.string().default(''),
-    /** Parent domain for cookies in production, e.g. ".cuecast.app". Unset for host-only cookies. */
+    /** Path the browser uses to reach the API: it runs inside the web app at /api. */
+    COOKIE_PATH_PREFIX: z.string().default('/api'),
+    /** Parent domain for cookies, e.g. ".cuecast.app". Unset (the default) for host-only cookies. */
     COOKIE_DOMAIN: z.string().optional(),
-    COOKIE_SECURE: bool,
+    /** Defaults to on whenever WEB_ORIGIN is https. */
+    COOKIE_SECURE: z.enum(['0', '1', 'true', 'false', '']).default(''),
+
+    /** Web Push (VAPID) keys. Without them senders poll for viewers instead of being woken. */
+    VAPID_PUBLIC_KEY: z.string().optional(),
+    VAPID_PRIVATE_KEY: z.string().optional(),
+    /** Contact for push services: a mailto: or https: URL. Defaults to WEB_ORIGIN. */
+    VAPID_SUBJECT: z.string().optional(),
 
     ICE_SERVERS: iceServersFromEnv,
     /** Cloudflare Realtime TURN key. When both are set, /rtc-config mints short-lived credentials. */
@@ -81,6 +85,10 @@ const envSchema = z
   })
   .transform((e) => ({
     ...e,
+    COOKIE_SECURE:
+      e.COOKIE_SECURE === ''
+        ? e.WEB_ORIGIN.startsWith('https:')
+        : e.COOKIE_SECURE === '1' || e.COOKIE_SECURE === 'true',
     GOOGLE_CLIENT_IDS: [...new Set([e.GOOGLE_CLIENT_ID, ...e.GOOGLE_CLIENT_IDS].filter(Boolean))],
     ALLOWED_ORIGINS: [new URL(e.WEB_ORIGIN).origin, ...e.EXTRA_ORIGINS],
   }))

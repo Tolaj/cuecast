@@ -18,6 +18,7 @@ import {
 } from '../db/repos';
 import type { ShareLinkDoc } from '../db/mongo';
 import { HttpError, limit, parse, requireUser, type Ctx } from '../http';
+import { closeSignals, isDeviceOnline, onlineDevices } from '../signaling/routes';
 
 const slugParams = z.object({ slug: slugSchema });
 
@@ -25,7 +26,8 @@ export function linkUrl(ctx: Ctx, slug: string): string {
   return `${ctx.env.WEB_ORIGIN.replace(/\/$/, '')}/v/${slug}`;
 }
 
-function toLink(ctx: Ctx, l: ShareLinkDoc): Link {
+/** `online`: the device sharing this link checked in recently. */
+function toLink(ctx: Ctx, l: ShareLinkDoc, online: boolean): Link {
   return {
     slug: l.slug,
     url: linkUrl(ctx, l.slug),
@@ -39,7 +41,7 @@ function toLink(ctx: Ctx, l: ShareLinkDoc): Link {
     allowDownload: l.allowDownload,
     keepSharing: l.keepSharing,
     status: linkStatus(l),
-    online: ctx.hub().isOnline(l.slug),
+    online: online && l.keepSharing && linkStatus(l) === 'active',
     viewCount: l.viewCount,
     lastViewedAt: l.lastViewedAt?.toISOString() ?? null,
     expiresAt: l.expiresAt?.toISOString() ?? null,
@@ -68,15 +70,19 @@ export function linkRoutes(app: FastifyInstance, ctx: Ctx): void {
       keepSharing: body.keepSharing,
       expiresAt: body.expiresAt ? new Date(body.expiresAt) : undefined,
     });
+    const online = await isDeviceOnline(ctx.m, ownerId, link.senderDeviceId);
     return reply
       .status(created ? 201 : 200)
-      .send({ slug: link.slug, url: linkUrl(ctx, link.slug), link: toLink(ctx, link) });
+      .send({ slug: link.slug, url: linkUrl(ctx, link.slug), link: toLink(ctx, link, online) });
   });
 
   app.get('/links', async (req) => {
     const ownerId = await requireUser(ctx, req);
-    const links = await listLinks(ctx.m, ownerId);
-    return { links: links.map((l) => toLink(ctx, l)) };
+    const [links, online] = await Promise.all([
+      listLinks(ctx.m, ownerId),
+      onlineDevices(ctx.m, ownerId),
+    ]);
+    return { links: links.map((l) => toLink(ctx, l, online.has(l.senderDeviceId))) };
   });
 
   app.patch('/links/:slug', async (req) => {
@@ -93,8 +99,8 @@ export function linkRoutes(app: FastifyInstance, ctx: Ctx): void {
             : new Date(body.expiresAt),
     });
     if (!link) throw notFound();
-    if (linkStatus(link) === 'expired') ctx.hub().closeLink(slug, 'expired');
-    return toLink(ctx, link);
+    if (linkStatus(link) === 'expired') await closeSignals(ctx.m, slug, 'expired');
+    return toLink(ctx, link, await isDeviceOnline(ctx.m, ownerId, link.senderDeviceId));
   });
 
   app.post('/links/:slug/revoke', async (req) => {
@@ -102,15 +108,15 @@ export function linkRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { slug } = parse(slugParams, req.params);
     const link = await revokeLink(ctx.m, ownerId, slug);
     if (!link) throw notFound();
-    ctx.hub().closeLink(slug, 'revoked');
-    return toLink(ctx, link);
+    await closeSignals(ctx.m, slug, 'revoked');
+    return toLink(ctx, link, false);
   });
 
   app.delete('/links/:slug', async (req, reply) => {
     const ownerId = await requireUser(ctx, req);
     const { slug } = parse(slugParams, req.params);
     if (!(await deleteLink(ctx.m, ownerId, slug))) throw notFound();
-    ctx.hub().closeLink(slug, 'not-found');
+    await closeSignals(ctx.m, slug, 'not-found');
     return reply.status(204).send();
   });
 
@@ -130,7 +136,10 @@ export function linkRoutes(app: FastifyInstance, ctx: Ctx): void {
       allowDownload: l.allowDownload,
       status,
       expiresAt: l.expiresAt?.toISOString() ?? null,
-      online: status === 'active' && ctx.hub().isOnline(l.slug),
+      online:
+        status === 'active' &&
+        l.keepSharing &&
+        (await isDeviceOnline(ctx.m, l.ownerId, l.senderDeviceId)),
     };
     reply.header('cache-control', 'no-store');
     return body;

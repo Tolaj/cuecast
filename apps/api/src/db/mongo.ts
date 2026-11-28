@@ -58,7 +58,44 @@ export interface ViewEventDoc {
   countryCode?: string | undefined;
 }
 
+/** A browser or extension install that serves a user's links. */
+export interface DeviceDoc {
+  _id: Types.ObjectId;
+  ownerId: Types.ObjectId;
+  deviceId: string;
+  /** Web Push subscription. Without one the device long-polls its inbox instead. */
+  push?: { endpoint: string; keys: { p256dh: string; auth: string } } | undefined;
+  /** Last presence call or inbox poll. Unset when the device said it's going away. */
+  lastSeenAt?: Date | undefined;
+  updatedAt: Date;
+}
+
+export type SignalState = 'waiting' | 'offered' | 'answered' | 'closed';
+
+/** One viewer connecting to one link: the offer and answer pass through here, then it's done. */
+export interface SignalDoc {
+  _id: string;
+  slug: string;
+  ownerId: Types.ObjectId;
+  deviceId: string;
+  /** sha256 of the viewer's key. Only the viewer can read the offer or post the answer. */
+  keyHash: string;
+  state: SignalState;
+  offer?: { type: 'offer'; sdp: string } | undefined;
+  answer?: { type: 'answer'; sdp: string } | undefined;
+  reason?: 'revoked' | 'expired' | 'not-found' | undefined;
+  /** The viewer's country from the CDN, for the view count. Never the IP. */
+  countryCode?: string | undefined;
+  /** The sender reported a completed transfer (counted once). */
+  delivered?: boolean | undefined;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 const DAY = 24 * 3600;
+/** Signaling records are only needed for the handshake; keep them a little while for "delivered". */
+export const SIGNAL_TTL_SECONDS = 2 * 3600;
+export const DEVICE_TTL_SECONDS = 90 * DAY;
 /** Links stay readable as "expired" for this long after expiry, then MongoDB's TTL monitor deletes them. */
 export const EXPIRED_LINK_RETENTION_SECONDS = 30 * DAY;
 export const VIEW_EVENT_TTL_SECONDS = 90 * DAY;
@@ -125,11 +162,58 @@ const viewEventSchema = new Schema<ViewEventDoc>(
 );
 viewEventSchema.index({ linkId: 1, at: -1 });
 
+const deviceSchema = new Schema<DeviceDoc>(
+  {
+    ownerId: { type: Schema.Types.ObjectId, required: true },
+    deviceId: { type: String, required: true, maxlength: 64 },
+    push: {
+      type: new Schema(
+        {
+          endpoint: { type: String, required: true, maxlength: 2000 },
+          keys: {
+            p256dh: { type: String, required: true, maxlength: 200 },
+            auth: { type: String, required: true, maxlength: 100 },
+          },
+        },
+        { _id: false, strict: 'throw' },
+      ),
+    },
+    lastSeenAt: { type: Date },
+    // A device nobody has used for 90 days goes away on its own.
+    updatedAt: { type: Date, required: true, expires: DEVICE_TTL_SECONDS },
+  },
+  { collection: 'devices', versionKey: false, strict: 'throw' },
+);
+deviceSchema.index({ ownerId: 1, deviceId: 1 }, { unique: true });
+
+const signalSchema = new Schema<SignalDoc>(
+  {
+    _id: { type: String, required: true },
+    slug: { type: String, required: true },
+    ownerId: { type: Schema.Types.ObjectId, required: true },
+    deviceId: { type: String, required: true },
+    keyHash: { type: String, required: true },
+    state: { type: String, required: true, enum: ['waiting', 'offered', 'answered', 'closed'] },
+    offer: { type: { type: String, enum: ['offer'] }, sdp: String },
+    answer: { type: { type: String, enum: ['answer'] }, sdp: String },
+    reason: { type: String, enum: ['revoked', 'expired', 'not-found'] },
+    countryCode: { type: String, maxlength: 2 },
+    delivered: { type: Boolean },
+    createdAt: { type: Date, required: true, expires: SIGNAL_TTL_SECONDS },
+    updatedAt: { type: Date, required: true },
+  },
+  { collection: 'signals', versionKey: false, strict: 'throw', _id: false },
+);
+signalSchema.index({ ownerId: 1, deviceId: 1, state: 1 });
+signalSchema.index({ slug: 1, state: 1 });
+
 export interface Models {
   users: Model<UserDoc>;
   sessions: Model<SessionDoc>;
   shareLinks: Model<ShareLinkDoc>;
   viewEvents: Model<ViewEventDoc>;
+  devices: Model<DeviceDoc>;
+  signals: Model<SignalDoc>;
 }
 
 export interface Database {
@@ -154,6 +238,8 @@ export async function connectDatabase(url: string, dbName: string): Promise<Data
     sessions: conn.model<SessionDoc>('Session', sessionSchema),
     shareLinks: conn.model<ShareLinkDoc>('ShareLink', shareLinkSchema),
     viewEvents: conn.model<ViewEventDoc>('ViewEvent', viewEventSchema),
+    devices: conn.model<DeviceDoc>('Device', deviceSchema),
+    signals: conn.model<SignalDoc>('Signal', signalSchema),
   };
   // Idempotent: creates missing indexes, leaves existing ones alone.
   await Promise.all(Object.values(m).map((model: Model<unknown>) => model.createIndexes()));

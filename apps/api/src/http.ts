@@ -6,14 +6,16 @@ import type { GoogleVerifier } from './auth/google';
 import type { TokenService } from './auth/tokens';
 import type { Models } from './db/mongo';
 import type { Env } from './env';
-import type { SignalingHub } from './signaling/hub';
+import type { PushSender } from './signaling/push';
 
 export interface Ctx {
   env: Env;
   m: Models;
   tokens: TokenService;
   google: GoogleVerifier;
-  hub: () => SignalingHub;
+  push: PushSender;
+  /** How often long-polls re-check the database. */
+  pollIntervalMs: number;
 }
 
 export class HttpError extends Error {

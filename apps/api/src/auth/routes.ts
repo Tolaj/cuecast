@@ -100,8 +100,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.delete('/me', async (req, reply) => {
     const id = await requireUser(ctx, req);
-    const slugs = await deleteUserCascade(ctx.m, id);
-    for (const slug of slugs) ctx.hub().closeLink(slug, 'not-found');
+    // Signaling records go with the user, so viewers still connecting see "not found".
+    await deleteUserCascade(ctx.m, id);
     clearAuthCookies(reply, ctx.env);
     return reply.status(204).send();
   });

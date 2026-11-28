@@ -45,6 +45,8 @@ export async function deleteUserCascade(m: Models, userId: ObjectId): Promise<st
     m.viewEvents.deleteMany({ linkId: { $in: links.map((l) => l._id) } }),
     m.shareLinks.deleteMany({ ownerId: userId }),
     m.sessions.deleteMany({ userId }),
+    m.devices.deleteMany({ ownerId: userId }),
+    m.signals.deleteMany({ ownerId: userId }),
   ]);
   await m.users.deleteOne({ _id: userId });
   return links.map((l) => l.slug);

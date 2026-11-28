@@ -1,12 +1,11 @@
-import type { AddressInfo } from 'node:net';
-import type { ServerMessage } from '@cuecast/protocol';
+import type { PushPayload } from '@cuecast/protocol';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import WebSocket from 'ws';
 import { buildApp, type App } from './app';
 import type { GoogleVerifier } from './auth/google';
 import { connectDatabase, type Database } from './db/mongo';
 import { loadEnv } from './env';
+import type { PushSender } from './signaling/push';
 
 const ORIGIN = 'http://localhost:3000';
 const JSON_HEADERS = { 'content-type': 'application/json', origin: ORIGIN };
@@ -22,10 +21,20 @@ const fakeGoogle: GoogleVerifier = {
   },
 };
 
+/** Records pushes instead of sending them. Endpoints ending in /gone act like dead subscriptions. */
+const pushes: { endpoint: string; payload: PushPayload }[] = [];
+const fakePush: PushSender = {
+  publicKey: 'test-vapid-public-key',
+  async send(target, payload) {
+    if (target.endpoint.endsWith('/gone')) return 'gone';
+    pushes.push({ endpoint: target.endpoint, payload });
+    return 'sent';
+  },
+};
+
 let mongod: MongoMemoryServer;
 let db: Database;
 let ctx: App;
-let wsBase: string;
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
@@ -40,9 +49,7 @@ beforeAll(async () => {
     RATE_LIMIT_AUTH_PER_MINUTE: '1000',
     RATE_LIMIT_LINKS_PER_MINUTE: '1000',
   });
-  ctx = await buildApp(env, { db, google: fakeGoogle });
-  await ctx.app.listen({ host: '127.0.0.1', port: 0 });
-  wsBase = `ws://127.0.0.1:${(ctx.app.server.address() as AddressInfo).port}/ws`;
+  ctx = await buildApp(env, { db, google: fakeGoogle, push: fakePush, pollIntervalMs: 20 });
 }, 120_000);
 
 afterAll(async () => {
@@ -125,7 +132,7 @@ describe('auth', () => {
     expect(access).toMatch(/HttpOnly/);
     expect(access).toMatch(/SameSite=Lax/);
     expect(access).toMatch(/Path=\//);
-    expect(refresh).toMatch(/Path=\/auth/);
+    expect(refresh).toMatch(/Path=\/api\/auth/);
   });
 
   it('rejects bad Google tokens and malformed bodies', async () => {
@@ -334,86 +341,163 @@ describe('links', () => {
   });
 });
 
-describe('signaling over WebSocket', () => {
-  function open(opts: { origin?: string; cookie?: string } = {}): Promise<WebSocket> {
-    return new Promise((resolve, reject) => {
-      const ws = new WebSocket(wsBase, {
-        origin: opts.origin ?? ORIGIN,
-        headers: opts.cookie ? { cookie: opts.cookie } : {},
-      });
-      ws.once('open', () => resolve(ws));
-      ws.once('error', reject);
-      ws.once('unexpected-response', (_req, res) => reject(new Error(`HTTP ${res.statusCode}`)));
+describe('signaling over HTTP', () => {
+  const SDP = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n';
+  const post = (url: string, payload: object, cookie?: string) =>
+    ctx.app.inject({
+      method: 'POST',
+      url,
+      headers: { ...JSON_HEADERS, ...(cookie ? { cookie } : {}) },
+      payload,
     });
-  }
-  const next = (ws: WebSocket) =>
-    new Promise<ServerMessage>((resolve) =>
-      ws.once('message', (d) => resolve(JSON.parse(d.toString()))),
-    );
-  const send = (ws: WebSocket, m: object) => ws.send(JSON.stringify(m));
+  const get = (url: string, cookie?: string) =>
+    ctx.app.inject({ url, headers: cookie ? { cookie } : {} });
 
-  it('rejects unknown origins', async () => {
-    await expect(open({ origin: 'https://evil.example' })).rejects.toThrow('403');
-  });
-
-  it('hosts with cookie auth, counts the view, and kicks the viewer on revoke', async () => {
+  it('connects a viewer: push, offer, answer, one counted view', async () => {
     const { cookie } = await login('jack');
     const { slug } = (await createLink(cookie)).json();
+    const endpoint = 'https://push.example/jack';
 
-    const anon = await open();
-    send(anon, { type: 'host', slugs: [slug] });
-    expect(await next(anon)).toMatchObject({ type: 'error', code: 'unauthenticated' });
-    anon.close();
+    const presence = await post(
+      '/signal/presence',
+      { deviceId: 'dev-1', online: true, push: { endpoint, keys: { p256dh: 'p', auth: 'a' } } },
+      cookie,
+    );
+    expect(presence.json()).toMatchObject({ pushKey: 'test-vapid-public-key' });
+    expect((await get('/links', cookie)).json().links[0].online).toBe(true);
+    expect((await get(`/links/${slug}/public`)).json().online).toBe(true);
 
-    const host = await open({ cookie });
-    send(host, { type: 'host', slugs: [slug] });
-    expect(await next(host)).toEqual({ type: 'hosted', slugs: [slug], rejected: [] });
-
-    const listed = (await ctx.app.inject({ url: '/links', headers: { cookie } })).json().links[0];
-    expect(listed.online).toBe(true);
-
-    const viewer = await open();
-    const hostSees = next(host);
-    send(viewer, { type: 'join', slug });
-    const joined = await next(viewer);
-    expect(joined.type).toBe('joined');
-    const viewerId = (joined as { viewerId: string }).viewerId;
-    expect((await hostSees).type).toBe('viewer-joined');
-
-    send(host, { type: 'delivered', slug, viewerId, bytes: 123 });
-    await expect
-      .poll(
-        async () =>
-          (await ctx.app.inject({ url: '/links', headers: { cookie } })).json().links[0].viewCount,
-      )
-      .toBe(1);
-
-    const kicked = next(viewer);
-    await ctx.app.inject({
-      method: 'POST',
-      url: `/links/${slug}/revoke`,
-      headers: { ...JSON_HEADERS, cookie },
+    // The viewer joins and the sender's device gets a push naming the session.
+    const join = (await post('/signal/join', { slug })).json();
+    expect(join).toMatchObject({ ok: true, senderOnline: true });
+    expect(pushes.at(-1)).toEqual({
+      endpoint,
+      payload: { type: 'viewer', slug, sessionId: join.sessionId, title: 'Demo' },
     });
-    expect(await kicked).toEqual({ type: 'revoked' });
+    const inbox = (await get(`/signal/inbox?deviceId=dev-1&slugs=${slug}`, cookie)).json();
+    expect(inbox.sessions).toEqual([{ id: join.sessionId, slug }]);
 
-    const late = await open();
-    send(late, { type: 'join', slug });
-    expect(await next(late)).toEqual({ type: 'refused', reason: 'revoked' });
-    for (const ws of [host, viewer, late]) ws.close();
+    // The viewer waits for the offer while the sender posts it.
+    const viewerWait = get(`/signal/${join.sessionId}?key=${join.key}&wait=5`);
+    const offered = await post(
+      `/signal/${join.sessionId}/offer`,
+      { sdp: { type: 'offer', sdp: SDP } },
+      cookie,
+    );
+    expect(offered.statusCode).toBe(204);
+    expect((await viewerWait).json()).toEqual({
+      state: 'offered',
+      offer: { type: 'offer', sdp: SDP },
+    });
+
+    const senderWait = get(`/signal/${join.sessionId}/answer?wait=5`, cookie);
+    const answered = await post(`/signal/${join.sessionId}/answer`, {
+      key: join.key,
+      sdp: { type: 'answer', sdp: SDP },
+    });
+    expect(answered.statusCode).toBe(204);
+    expect((await senderWait).json()).toMatchObject({ state: 'answered' });
+
+    // Reported twice, counted once.
+    for (let i = 0; i < 2; i++) {
+      await post(`/signal/${join.sessionId}/delivered`, { bytes: 123 }, cookie);
+    }
+    expect((await get('/links', cookie)).json().links[0].viewCount).toBe(1);
+    expect(
+      (await get(`/signal/inbox?deviceId=dev-1&slugs=${slug}`, cookie)).json().sessions,
+    ).toEqual([]);
   });
 
-  it('refuses hosting someone else’s link', async () => {
+  it('keeps signaling to the right people', async () => {
     const { cookie: owner } = await login('kate');
     const { cookie: other } = await login('liam');
     const { slug } = (await createLink(owner)).json();
-    const ws = await open({ cookie: other });
-    send(ws, { type: 'host', slugs: [slug] });
-    expect(await next(ws)).toEqual({
-      type: 'hosted',
-      slugs: [],
-      rejected: [{ slug, reason: 'not-owner' }],
+    const join = (await post('/signal/join', { slug })).json();
+
+    // Not the owner: can't see or answer for this session.
+    expect(
+      (await get(`/signal/inbox?deviceId=dev-1&slugs=${slug}`, other)).json().sessions,
+    ).toEqual([]);
+    const stolen = await post(
+      `/signal/${join.sessionId}/offer`,
+      { sdp: { type: 'offer', sdp: SDP } },
+      other,
+    );
+    expect(stolen.statusCode).toBe(404);
+    expect((await get(`/signal/inbox?deviceId=dev-1&slugs=${slug}`)).statusCode).toBe(401);
+    // Wrong viewer key.
+    expect((await get(`/signal/${join.sessionId}?key=${'z'.repeat(22)}`)).statusCode).toBe(404);
+    // Answering before there's an offer.
+    const early = await post(`/signal/${join.sessionId}/answer`, {
+      key: join.key,
+      sdp: { type: 'answer', sdp: SDP },
     });
-    ws.close();
+    expect(early.statusCode).toBe(409);
+  });
+
+  it('tells waiting viewers about revocation, and refuses new ones', async () => {
+    const { cookie } = await login('mona');
+    const { slug } = (await createLink(cookie)).json();
+    const join = (await post('/signal/join', { slug })).json();
+    // No presence yet: the sender isn't online, the viewer has to wait.
+    expect(join.senderOnline).toBe(false);
+
+    const waiting = get(`/signal/${join.sessionId}?key=${join.key}&wait=5`);
+    await post(`/links/${slug}/revoke`, {}, cookie);
+    expect((await waiting).json()).toEqual({ state: 'closed', reason: 'revoked' });
+    expect((await post('/signal/join', { slug })).json()).toEqual({ ok: false, reason: 'revoked' });
+    expect((await post('/signal/join', { slug: 'NoSuchLink000000' })).json()).toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
+  });
+
+  it('long-polls the inbox and wakes when a viewer arrives', async () => {
+    const { cookie } = await login('nina');
+    const { slug } = (await createLink(cookie)).json();
+    const started = Date.now();
+    const inbox = get(`/signal/inbox?deviceId=dev-1&slugs=${slug}&wait=5`, cookie);
+    setTimeout(() => void post('/signal/join', { slug }), 150);
+    const { sessions } = (await inbox).json();
+    expect(sessions).toHaveLength(1);
+    expect(Date.now() - started).toBeLessThan(4000);
+    // Polling the inbox counts as being online.
+    expect((await get(`/links/${slug}/public`)).json().online).toBe(true);
+  });
+
+  it('forgets dead push subscriptions and goes offline when told', async () => {
+    const { cookie } = await login('owen');
+    const { slug } = (await createLink(cookie)).json();
+    const endpoint = 'https://push.example/gone';
+    await post(
+      '/signal/presence',
+      { deviceId: 'dev-1', online: true, push: { endpoint, keys: { p256dh: 'p', auth: 'a' } } },
+      cookie,
+    );
+    await post('/signal/join', { slug });
+    expect(await db.m.devices.countDocuments({ 'push.endpoint': endpoint })).toBe(0);
+
+    await post('/signal/presence', { deviceId: 'dev-1', online: false }, cookie);
+    expect((await get(`/links/${slug}/public`)).json().online).toBe(false);
+  });
+
+  it('caps viewers per link', async () => {
+    const { cookie } = await login('pia');
+    const { slug } = (await createLink(cookie)).json();
+    const capped = await buildApp(
+      loadEnv({ NODE_ENV: 'test', JWT_SECRET: 'x'.repeat(40), MAX_VIEWERS_PER_LINK: '1' }),
+      { db, google: fakeGoogle, push: fakePush },
+    );
+    const join = () =>
+      capped.app.inject({
+        method: 'POST',
+        url: '/signal/join',
+        headers: JSON_HEADERS,
+        payload: { slug },
+      });
+    expect((await join()).json().ok).toBe(true);
+    expect((await join()).json()).toEqual({ ok: false, reason: 'full' });
+    await capped.app.close();
   });
 });
 
@@ -464,9 +548,13 @@ describe('environment', () => {
         COOKIE_SECURE: '1',
       }),
     ).toThrow(/AUTH_TEST_LOGIN/);
-    expect(() => loadEnv({ NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40) })).toThrow(
-      /COOKIE_SECURE/,
-    );
+    expect(() =>
+      loadEnv({ NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40), COOKIE_SECURE: 'false' }),
+    ).toThrow(/COOKIE_SECURE/);
+    // Secure cookies follow the web app's scheme unless set explicitly.
+    expect(
+      loadEnv({ JWT_SECRET: 'x'.repeat(40), WEB_ORIGIN: 'https://a.example' }).COOKIE_SECURE,
+    ).toBe(true);
     expect(() => loadEnv({ JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
   });
 });

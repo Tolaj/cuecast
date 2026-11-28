@@ -11,19 +11,20 @@ import type { Env } from './env';
 import { HttpError, limit, sendError, type Ctx } from './http';
 import { linkRoutes } from './links/routes';
 import { IceServerProvider } from './rtc/ice';
-import { dbLinkAccess } from './signaling/access';
-import type { SignalingHub } from './signaling/hub';
-import { attachSignaling } from './signaling/ws';
+import { createPushSender, type PushSender } from './signaling/push';
+import { signalingRoutes } from './signaling/routes';
 
 export interface App {
   app: FastifyInstance;
-  hub: SignalingHub;
   db: Database;
 }
 
 export interface Deps {
   db?: Database;
   google?: GoogleVerifier;
+  push?: PushSender;
+  /** Long-poll re-check interval. Tests shorten it. */
+  pollIntervalMs?: number;
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -31,8 +32,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export async function buildApp(env: Env, deps: Deps = {}): Promise<App> {
   const db = deps.db ?? (await connectDatabase(env.MONGODB_URL, env.MONGODB_DB));
   const app = Fastify({
-    logger:
-      env.NODE_ENV === 'test' ? false : { level: env.NODE_ENV === 'production' ? 'info' : 'debug' },
+    // Warnings and errors only: request logs come from the host (Vercel) already.
+    logger: env.NODE_ENV === 'test' ? false : { level: 'warn' },
     trustProxy: env.NODE_ENV === 'production',
     bodyLimit: 256 * 1024,
   });
@@ -88,16 +89,27 @@ export async function buildApp(env: Env, deps: Deps = {}): Promise<App> {
   });
 
   const tokens = new TokenService(env.JWT_SECRET);
-  let hub: SignalingHub | null = null;
   const ctx: Ctx = {
     env,
     m: db.m,
     tokens,
     google: deps.google ?? new GoogleIdTokenVerifier(env.GOOGLE_CLIENT_IDS),
-    hub: () => {
-      if (!hub) throw new Error('signaling not ready');
-      return hub;
-    },
+    push:
+      deps.push ??
+      createPushSender(
+        {
+          publicKey: env.VAPID_PUBLIC_KEY,
+          privateKey: env.VAPID_PRIVATE_KEY,
+          // Push services want an https: or mailto: contact; local http origins don't qualify.
+          subject:
+            env.VAPID_SUBJECT ??
+            (env.WEB_ORIGIN.startsWith('https:')
+              ? env.WEB_ORIGIN
+              : 'mailto:push@localhost.invalid'),
+        },
+        app.log,
+      ),
+    pollIntervalMs: deps.pollIntervalMs ?? 750,
   };
 
   app.get('/health', { config: { rateLimit: false } }, async () => ({ ok: true }));
@@ -115,6 +127,7 @@ export async function buildApp(env: Env, deps: Deps = {}): Promise<App> {
 
   authRoutes(app, ctx);
   linkRoutes(app, ctx);
+  signalingRoutes(app, ctx);
 
   // Production bundles replace CUECAST_STRIP_TEST_AUTH with "1", so this branch and the module it
   // imports are removed at build time. In dev and tests it still needs AUTH_TEST_LOGIN=1.
@@ -130,12 +143,9 @@ export async function buildApp(env: Env, deps: Deps = {}): Promise<App> {
     );
   }
 
-  const signaling = attachSignaling(app.server, env, dbLinkAccess(db.m, tokens), app.log);
-  hub = signaling.hub;
   app.addHook('onClose', async () => {
-    signaling.close();
     if (!deps.db) await db.close();
   });
 
-  return { app, hub, db };
+  return { app, db };
 }
