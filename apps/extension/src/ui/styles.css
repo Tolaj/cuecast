@@ -5,12 +5,12 @@
 @source '../../../../packages/ui/src';
 @source '..';
 
-/* Same typefaces as the web app, bundled (about 40 KB, latin only). */
-@import '@fontsource-variable/funnel-sans/wght.css';
-@import '@fontsource-variable/funnel-display/wght.css';
+/* Same typefaces as the web app, bundled with the extension. */
+@import '@fontsource-variable/geist/wght.css';
+@import '@fontsource-variable/geist-mono/wght.css';
 :root {
-  --font-body: 'Funnel Sans Variable';
-  --font-heading: 'Funnel Display Variable';
+  --font-geist: 'Geist Variable';
+  --font-geist-mono: 'Geist Mono Variable';
 }
 body {
   font-family: var(--font-sans);

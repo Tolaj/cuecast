@@ -1,16 +1,6 @@
 import { formatBytes, formatDuration } from '@cuecast/core';
 import { BRIDGE_DEFAULT_PORT, type Me } from '@cuecast/protocol';
-import {
-  Button,
-  Logo,
-  MarkerIcon,
-  PauseIcon,
-  PlayIcon,
-  ScreenIcon,
-  Switch,
-  cx,
-  Skeleton,
-} from '@cuecast/ui';
+import { Button, Logo, MarkerIcon, PauseIcon, PlayIcon, cx, Skeleton } from '@cuecast/ui';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN } from '../shared/config';
@@ -23,6 +13,13 @@ const AGENT_NAMES: Record<string, string> = {
   'claude-ai': 'Claude Desktop',
 };
 const agentLabel = (a: string) => AGENT_NAMES[a.toLowerCase()] ?? a;
+
+type Source = 'tab' | 'window' | 'screen';
+const SOURCES: { value: Source; label: string }[] = [
+  { value: 'tab', label: 'Tab' },
+  { value: 'window', label: 'Window' },
+  { value: 'screen', label: 'Screen' },
+];
 
 function openLibrary() {
   void chrome.tabs.create({ url: chrome.runtime.getURL('library.html') });
@@ -60,76 +57,70 @@ function Popup() {
   };
 
   return (
-    <div className="w-[360px] bg-surface text-ink">
-      <header className="flex items-center justify-between px-4 pb-2 pt-4">
-        <Logo height={24} />
-        {live ? (
-          <span className="inline-flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
+    <div className="w-[360px] bg-surface p-2 text-ink">
+      <div className="on-black flex flex-col gap-3.5 rounded-[18px] bg-bg p-4">
+        <header className="flex items-center justify-between">
+          <Logo height={20} />
+          {live ? (
             <span
               className={cx(
-                'h-2 w-2 rounded-full bg-accent',
-                state.recording === 'recording' && 'animate-rec-pulse',
+                'text-[13px] font-semibold',
+                state.recording === 'paused' ? 'text-muted' : 'text-rec',
               )}
-            />
-            {state.recording === 'paused' ? 'Paused' : 'Recording'}
-          </span>
-        ) : auth.user ? (
-          <button
-            type="button"
-            onClick={openLibrary}
-            title={auth.user.email}
-            className="grid h-8 w-8 place-items-center rounded-full bg-raised text-xs font-semibold"
-          >
-            <span aria-hidden="true">{auth.user.name.slice(0, 1).toUpperCase()}</span>
-            <span className="sr-only">Signed in as {auth.user.name}. Open library</span>
-          </button>
-        ) : auth.user === null ? (
-          <SignIn onSignedIn={auth.setUser} onError={setError} />
-        ) : null}
-      </header>
-
-      <div className="space-y-4 p-4">
+            >
+              {state.recording === 'paused' ? 'Paused' : 'Recording'}
+            </span>
+          ) : auth.user ? (
+            <button
+              type="button"
+              onClick={openLibrary}
+              title={auth.user.email}
+              className="grid h-8 w-8 place-items-center rounded-full bg-ink text-[11px] font-semibold text-bg"
+            >
+              <span aria-hidden="true">{auth.user.name.slice(0, 1).toUpperCase()}</span>
+              <span className="sr-only">Signed in as {auth.user.name}. Open library</span>
+            </button>
+          ) : null}
+        </header>
         {live ? <Live state={state} run={run} /> : <Ready run={run} />}
         {error && (
           <p role="alert" className="text-xs text-danger">
             {error}
           </p>
         )}
-        {!live && <Pairing state={state} />}
-        {!live && <Recent />}
       </div>
 
-      <footer className="flex items-center justify-between border-t border-line bg-raised/50 px-4 py-2.5 text-[11px] text-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className={cx(
-              'h-1.5 w-1.5 rounded-full',
-              state.bridge === 'connected'
-                ? 'bg-ok'
-                : state.bridge === 'bad-token'
-                  ? 'bg-danger'
-                  : 'bg-faint',
-            )}
-          />
-          Agent bridge ·{' '}
-          {state.bridge === 'unpaired'
-            ? 'not paired'
-            : state.bridge === 'unreachable'
-              ? 'agent not running'
-              : state.bridge}
-        </span>
+      <div className="flex flex-col gap-3 px-2 pb-1 pt-3.5">
         {live ? (
-          <span>Saving to this browser every second.</span>
-        ) : state.hostedLinks ? (
-          <span>
-            Sharing {state.hostedLinks} {state.hostedLinks === 1 ? 'link' : 'links'}
-          </span>
+          <LiveExtras state={state} run={run} />
         ) : (
-          <button type="button" onClick={openLibrary} className="rounded hover:text-ink">
-            Open library
-          </button>
+          <>
+            <Pairing state={state} />
+            {auth.user === null && <SignIn onSignedIn={auth.setUser} onError={setError} />}
+            <Recent />
+          </>
         )}
-      </footer>
+        <footer className="flex items-center justify-between border-t border-line pt-2.5 text-[11px] text-muted">
+          <span className={state.bridge === 'connected' ? 'font-semibold text-ok' : undefined}>
+            {state.bridge === 'unpaired'
+              ? 'No agent paired'
+              : state.bridge === 'connected'
+                ? 'Agent connected'
+                : state.bridge === 'bad-token'
+                  ? 'Pair your agent again'
+                  : state.bridge === 'connecting'
+                    ? 'Agent connecting'
+                    : 'Agent offline'}
+          </span>
+          {live ? (
+            <span>Saving to this browser every second.</span>
+          ) : state.hostedLinks ? (
+            <span>
+              Sharing {state.hostedLinks} {state.hostedLinks === 1 ? 'link' : 'links'}
+            </span>
+          ) : null}
+        </footer>
+      </div>
     </div>
   );
 }
@@ -145,7 +136,15 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
     setMic(on);
     if (on && !(await micGranted())) openMicPermission();
   };
-  const record = (source: 'tab' | 'screen') =>
+  const [source, setSourceState] = useState<Source>(() => {
+    const saved = localStorage.getItem('cuecast:source');
+    return SOURCES.find((o) => o.value === saved)?.value ?? 'tab';
+  });
+  const setSource = (v: Source) => {
+    localStorage.setItem('cuecast:source', v);
+    setSourceState(v);
+  };
+  const record = () =>
     run(async () => {
       if (mic && !(await micGranted())) {
         openMicPermission();
@@ -163,26 +162,53 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
     });
   return (
     <>
-      <Button variant="primary" size="lg" className="w-full" onClick={() => void record('tab')}>
-        <span
-          className="h-3 w-3 rounded-full bg-accent-ink/90 ring-4 ring-accent-ink/25"
-          aria-hidden="true"
-        />
-        Record this tab
-      </Button>
-      <Button className="w-full py-2.5" onClick={() => void record('screen')}>
-        <ScreenIcon />
-        Window or screen…
-      </Button>
-      <div className="flex gap-2 text-xs">
-        <label className="flex flex-1 items-center gap-2 rounded-2xl bg-raised px-3 py-2.5">
-          <Switch checked={audio} onChange={setAudio} label="Tab and system audio" />
-          Tab audio
-        </label>
-        <label className="flex flex-1 items-center gap-2 rounded-2xl bg-raised px-3 py-2.5">
-          <Switch checked={mic} onChange={(on) => void toggleMic(on)} label="Microphone" />
-          Microphone
-        </label>
+      <h1 className="text-[26px] font-bold leading-tight tracking-[-0.04em]">
+        Record the next demo.
+      </h1>
+      <div role="radiogroup" aria-label="What to record" className="flex gap-1.5">
+        {SOURCES.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={source === o.value}
+            onClick={() => setSource(o.value)}
+            className={cx(
+              'h-13 flex-1 rounded-[14px] border text-[13px] font-semibold',
+              source === o.value ? 'border-ink bg-ink text-bg' : 'border-line',
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => void record()}
+        className="flex h-12 items-center justify-center gap-2.5 rounded-full bg-ink text-sm font-semibold text-bg hover:opacity-85"
+      >
+        <span className="h-2.5 w-2.5 rounded-full bg-[rgb(209_26_26)]" aria-hidden="true" />
+        Start recording
+      </button>
+      <div className="flex justify-between text-[13px] text-muted">
+        {(
+          [
+            ['Tab and system audio', 'Audio', audio, setAudio],
+            ['Microphone', 'Mic', mic, (on: boolean) => void toggleMic(on)],
+          ] as const
+        ).map(([label, short, on, set]) => (
+          <button
+            key={label}
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label={label}
+            onClick={() => set(!on)}
+            className="rounded hover:text-ink"
+          >
+            {short} {on ? 'on' : 'off'}
+          </button>
+        ))}
       </div>
       {mic && !micAllowed && (
         <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted">
@@ -200,15 +226,11 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
   );
 }
 
-function Live({
-  state,
-  run,
-}: {
-  state: ExtState;
-  run: (fn: () => Promise<unknown>) => Promise<void>;
-}) {
-  const send = (type: 'rec.pause' | 'rec.resume' | 'rec.marker' | 'rec.stop') =>
-    run(() => call({ target: 'offscreen', type }));
+type Run = (fn: () => Promise<unknown>) => Promise<void>;
+const send = (run: Run, type: 'rec.pause' | 'rec.resume' | 'rec.marker' | 'rec.stop') =>
+  run(() => call({ target: 'offscreen', type }));
+
+function Live({ state, run }: { state: ExtState; run: Run }) {
   return (
     <>
       {state.agent && (
@@ -219,52 +241,41 @@ function Live({
           You can pause or stop it any time.
         </p>
       )}
-      <div className="font-display text-[56px] font-medium leading-none tracking-[-0.04em] tabular-nums">
+      <div className="py-2 text-center font-mono text-[60px] font-medium leading-none tracking-[-0.05em] tabular-nums">
         {formatDuration(state.elapsedMs)}
       </div>
+      <Button variant="ink" className="h-12 w-full" onClick={() => void send(run, 'rec.stop')}>
+        Stop and save
+      </Button>
+    </>
+  );
+}
+
+function LiveExtras({ state, run }: { state: ExtState; run: Run }) {
+  const paused = state.recording === 'paused';
+  return (
+    <>
       <div className="grid grid-cols-2 gap-2">
-        {state.recording === 'paused' ? (
-          <Button onClick={() => void send('rec.resume')}>
-            <PlayIcon />
-            Resume
-          </Button>
-        ) : (
-          <Button onClick={() => void send('rec.pause')}>
-            <PauseIcon />
-            Pause
-          </Button>
-        )}
-        <Button onClick={() => void send('rec.marker')}>
+        <Button onClick={() => void send(run, paused ? 'rec.resume' : 'rec.pause')}>
+          {paused ? <PlayIcon /> : <PauseIcon />}
+          {paused ? 'Resume' : 'Pause'}
+        </Button>
+        <Button onClick={() => void send(run, 'rec.marker')}>
           <MarkerIcon />
           Add marker
         </Button>
       </div>
-      <Button variant="primary" className="w-full py-3" onClick={() => void send('rec.stop')}>
-        <span className="h-3 w-3 rounded-sm bg-accent-ink" aria-hidden="true" />
-        Stop and save
-      </Button>
       {state.markers.length > 0 && (
-        <div>
-          <h2 className="font-display text-[15px] font-semibold">
-            Markers · {state.markers.length}
-          </h2>
-          <ol className="mt-2 space-y-0.5 text-sm" aria-live="polite">
-            {state.markers.slice(-3).map((m, i, arr) => (
-              <li
-                key={`${m.atMs}-${i}`}
-                className={cx(
-                  'flex gap-3 rounded px-1 py-1',
-                  i === arr.length - 1 && 'bg-accent-soft',
-                )}
-              >
-                <span className="w-10 shrink-0 text-xs leading-5 tabular-nums text-muted">
-                  {formatDuration(m.atMs)}
-                </span>
-                {m.label}
-              </li>
-            ))}
-          </ol>
-        </div>
+        <ol className="space-y-1 text-[13px]" aria-label="Markers" aria-live="polite">
+          {state.markers.slice(-3).map((m, i) => (
+            <li key={`${m.atMs}-${i}`} className="flex gap-3 border-t border-line pt-1.5">
+              <span className="w-10 shrink-0 font-mono text-xs leading-5 text-faint">
+                {formatDuration(m.atMs)}
+              </span>
+              {m.label}
+            </li>
+          ))}
+        </ol>
       )}
     </>
   );
@@ -276,7 +287,7 @@ function Pairing({ state }: { state: ExtState }) {
   if (state.bridge !== 'unpaired' && state.bridge !== 'bad-token') return null;
   return (
     <form
-      className="rounded-2xl bg-raised p-3"
+      className="rounded-2xl border border-line p-3"
       onSubmit={async (e) => {
         e.preventDefault();
         try {
@@ -305,7 +316,7 @@ function Pairing({ state }: { state: ExtState }) {
           spellCheck={false}
           autoComplete="off"
           placeholder="cc_pair_…"
-          className="min-w-0 flex-1 rounded-full bg-surface px-3 py-1.5 font-mono text-xs placeholder:text-faint"
+          className="min-w-0 flex-1 rounded-full border border-line px-3 py-1.5 font-mono text-xs placeholder:text-faint"
         />
         <Button type="submit" variant="ink" size="sm">
           Pair
@@ -342,7 +353,7 @@ function Recent() {
   return (
     <div>
       <div className="flex items-center justify-between">
-        <h2 className="font-display text-[15px] font-semibold">Recent</h2>
+        <h2 className="text-sm font-semibold tracking-normal">Recent</h2>
         <button
           type="button"
           onClick={openLibrary}
@@ -416,9 +427,12 @@ function SignIn({
     }
   };
   return (
-    <Button size="sm" onClick={() => void signIn()}>
-      Sign in to share
-    </Button>
+    <div className="flex items-center justify-between gap-3">
+      <p className="text-xs text-muted">Recording works without an account.</p>
+      <Button size="sm" variant="ink" onClick={() => void signIn()}>
+        Sign in to share
+      </Button>
+    </div>
   );
 }
 

@@ -61,80 +61,78 @@ function Library() {
   return (
     <>
       <SkipLink />
-      <header>
-        <div className="mx-auto flex h-[72px] max-w-[1180px] items-center gap-4 px-6">
-          <Logo height={30} />
-          <span className="text-[13px] font-medium text-muted">Extension</span>
-          <div className="ml-auto flex items-center gap-3">
-            <span
-              className={cx(
-                'hidden h-10 items-center gap-2 rounded-full pl-3.5 pr-4 text-[13px] font-medium sm:inline-flex',
-                state.bridge === 'connected'
-                  ? 'bg-ok-soft text-ok'
-                  : state.bridge === 'bad-token'
-                    ? 'bg-warn-soft text-warn'
-                    : 'bg-raised text-muted',
-              )}
-            >
-              <AgentIcon width={17} height={17} />
-              {state.bridge === 'connected'
-                ? 'Agent connected'
-                : state.bridge === 'bad-token'
-                  ? 'Pair agent again'
-                  : state.bridge === 'unpaired'
-                    ? 'No agent paired'
-                    : state.bridge === 'connecting'
-                      ? 'Agent connecting'
-                      : 'Agent offline'}
-            </span>
-            <a
-              href={WEB_ORIGIN}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-10 items-center rounded-full bg-raised px-5 text-sm font-medium hover:bg-line"
-            >
-              Open Cuecast web
-            </a>
-            {auth.user ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                title={auth.user.email}
-                onClick={async () => {
-                  await call({ target: 'background', type: 'auth.signOut' });
-                  auth.setUser(null);
-                }}
-              >
-                Sign out {auth.user.name.split(' ')[0]}
-              </Button>
-            ) : (
-              auth.user === null && (
-                <Button size="sm" onClick={() => void signIn()}>
-                  Sign in to share
-                </Button>
-              )
-            )}
-          </div>
-        </div>
-      </header>
-
-      <main
-        id="main"
-        tabIndex={-1}
-        className="outline-none mx-auto max-w-[1120px] px-6 pb-24 pt-10"
-      >
-        <Recovery onRecovered={reload} />
-
-        <div className="mt-8 flex flex-wrap items-end justify-between gap-6">
-          <div>
-            <h1 className="text-[40px] font-semibold leading-[1.05]">
+      <div className="px-3 pt-3 sm:px-6 sm:pt-6">
+        <div className="on-black rounded-panel bg-bg px-6 pb-8">
+          <div className="mx-auto max-w-[1120px]">
+            <header className="flex min-h-20 flex-wrap items-center gap-4">
+              <Logo height={24} />
+              <span className="text-[13px] font-medium text-muted">Extension</span>
+              <div className="ml-auto flex items-center gap-3">
+                <span
+                  className={cx(
+                    'hidden h-10 items-center gap-2 rounded-full pl-3.5 pr-4 text-[13px] font-medium sm:inline-flex',
+                    state.bridge === 'connected'
+                      ? 'bg-ok-soft text-ok'
+                      : state.bridge === 'bad-token'
+                        ? 'bg-warn-soft text-warn'
+                        : 'bg-raised text-muted',
+                  )}
+                >
+                  <AgentIcon width={17} height={17} />
+                  {state.bridge === 'connected'
+                    ? 'Agent connected'
+                    : state.bridge === 'bad-token'
+                      ? 'Pair agent again'
+                      : state.bridge === 'unpaired'
+                        ? 'No agent paired'
+                        : state.bridge === 'connecting'
+                          ? 'Agent connecting'
+                          : 'Agent offline'}
+                </span>
+                <a
+                  href={WEB_ORIGIN}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-9 items-center rounded-full border border-line px-4 text-[13px] font-semibold hover:bg-raised"
+                >
+                  Open Cuecast web
+                </a>
+                {auth.user ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    title={auth.user.email}
+                    onClick={async () => {
+                      await call({ target: 'background', type: 'auth.signOut' });
+                      auth.setUser(null);
+                    }}
+                  >
+                    Sign out {auth.user.name.split(' ')[0]}
+                  </Button>
+                ) : (
+                  auth.user === null && (
+                    <Button size="sm" variant="ink" onClick={() => void signIn()}>
+                      Sign in to share
+                    </Button>
+                  )
+                )}
+              </div>
+            </header>
+            <h1 className="pt-6 text-[clamp(30px,4.4vw,52px)] font-bold leading-[1.05] tracking-[-0.05em]">
               Recordings in the extension
             </h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted">
+            <p className="mt-3 max-w-2xl text-muted">
               Stored by the Cuecast extension in this browser profile. Recordings you made on the
               Cuecast website stay there. To move one between them, use Export file.
             </p>
           </div>
+        </div>
+      </div>
+
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[1168px] px-6 pb-24 pt-8 outline-none">
+        <Recovery onRecovered={reload} />
+
+        <div className="flex justify-end">
           {usage && (
             <div className="w-64">
               <ProgressBar
@@ -158,7 +156,7 @@ function Library() {
           <section className="mt-12 border-t border-line pt-10">
             <p className="text-sm font-medium">No recordings in the extension yet</p>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-              Click the Cuecast icon in the toolbar and choose Record this tab.
+              Click the Cuecast icon in the toolbar and press Start recording.
             </p>
           </section>
         ) : (

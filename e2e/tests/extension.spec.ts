@@ -184,7 +184,7 @@ test.describe('Chrome extension', () => {
       const popup = await extensionPage(ctx);
       await send(popup, { target: 'offscreen', type: 'e2e.seed', size: 4096, name: 'Audit clip' });
       for (const [path, ready] of [
-        ['popup.html', 'Record this tab'],
+        ['popup.html', 'Record the next demo.'],
         ['library.html', 'Recordings in the extension'],
       ] as const) {
         const page = await ctx.newPage();
