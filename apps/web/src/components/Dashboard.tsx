@@ -72,25 +72,42 @@ function DashboardBody() {
   }
 
   const active = sender.links.filter((l) => l.status === 'active');
-  const online = active.filter((l) => l.online).length;
+  const online = active.filter((l) => l.online || sender.statuses[l.slug]?.hosted).length;
   const views = sender.links.reduce((n, l) => n + l.viewCount, 0);
+  const sendingLinks = active.filter((l) => (sender.statuses[l.slug]?.sending ?? 0) > 0);
+  const watching = sendingLinks.reduce((n, l) => n + (sender.statuses[l.slug]?.sending ?? 0), 0);
 
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-6">
+      <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">Your links</h1>
+
+      <section
+        aria-label="Right now"
+        aria-live="polite"
+        className="mt-10 flex flex-wrap items-center justify-between gap-6 rounded-[24px] bg-ink px-7 py-6 text-bg"
+        data-testid="live-strip"
+      >
         <div>
-          <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">Your links</h1>
-          <p className="mt-4 max-w-lg text-[17px] leading-relaxed text-muted">
-            A link plays while the browser that recorded it is open. Online means someone could
-            watch right now.
+          <p className="font-display text-[26px] font-semibold leading-tight">
+            {watching
+              ? `${watching} ${watching === 1 ? 'person' : 'people'} watching`
+              : 'Nobody watching right now'}
+          </p>
+          <p className="mt-1 text-sm opacity-70">
+            {watching
+              ? `${sendingLinks.map((l) => l.title).join(', ')} · sending from this browser`
+              : online
+                ? `${online} ${online === 1 ? 'link is' : 'links are'} online and ready to play`
+                : 'Open Cuecast in the browser you recorded with to bring links online'}
           </p>
         </div>
-        <dl className="flex gap-10">
-          <Stat value={active.length} label="active links" />
-          <Stat value={online} label="online now" tone="ok" />
-          <Stat value={views} label="views" />
-        </dl>
-      </div>
+        <p className="flex items-baseline gap-2">
+          <span className="font-display text-[40px] font-semibold leading-none tabular-nums">
+            {views}
+          </span>
+          <span className="text-sm opacity-70">{views === 1 ? 'view' : 'views'} in total</span>
+        </p>
+      </section>
 
       {sender.linksError && (
         <p role="status" className="mt-6 rounded-2xl bg-warn-soft px-4 py-3 text-sm text-warn">
@@ -112,15 +129,13 @@ function DashboardBody() {
           </Link>
         </div>
       ) : (
-        <div className="mt-12 overflow-x-auto rounded-[24px] bg-surface">
+        <div className="mt-4 overflow-x-auto rounded-[24px] bg-surface">
           <table className="w-full whitespace-nowrap text-sm" data-testid="links-table">
             <thead className="text-left text-[13px] text-muted">
               <tr>
                 <th className="px-6 pb-3 pt-5 font-medium">Recording</th>
                 <th className="px-3 pb-3 pt-5 font-medium">Status</th>
                 <th className="px-3 pb-3 pt-5 text-right font-medium">Views</th>
-                <th className="px-3 pb-3 pt-5 font-medium">Last viewed</th>
-                <th className="px-3 pb-3 pt-5 font-medium">Expires</th>
                 <th className="px-3 pb-3 pt-5 font-medium">Download</th>
                 <th className="px-3 pb-3 pt-5 font-medium">Keep sharing</th>
                 <th className="px-6 pb-3 pt-5">
@@ -137,22 +152,6 @@ function DashboardBody() {
         </div>
       )}
     </>
-  );
-}
-
-function Stat({ value, label, tone }: { value: number; label: string; tone?: 'ok' }) {
-  return (
-    <div>
-      <dd
-        className={cx(
-          'font-display text-[32px] font-semibold leading-none tabular-nums',
-          tone === 'ok' && 'text-ok',
-        )}
-      >
-        {value}
-      </dd>
-      <dt className="mt-1.5 text-[13px] text-muted">{label}</dt>
-    </div>
   );
 }
 
@@ -196,9 +195,17 @@ function LinkRow({ link }: { link: ShareLink }) {
           <div className="min-w-0 max-w-[280px]">
             <p className={cx('truncate font-medium', ended && 'line-through')}>{link.title}</p>
             {!ended && !local ? (
-              <p className="mt-0.5 text-xs text-warn">Not in this browser</p>
+              <p className="mt-0.5 text-[13px] text-warn">Recorded in another browser</p>
             ) : (
-              <p className="mt-0.5 text-xs text-faint">/v/{link.slug}</p>
+              <p className="mt-0.5 text-[13px] text-faint">
+                {link.lastViewedAt
+                  ? `Last watched ${when(link.lastViewedAt).toLowerCase()}`
+                  : 'Not watched yet'}
+                {!ended &&
+                  (link.expiresAt
+                    ? ` · expires ${new Date(link.expiresAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}`
+                    : '')}
+              </p>
             )}
           </div>
         </div>
@@ -215,20 +222,12 @@ function LinkRow({ link }: { link: ShareLink }) {
         )}
       </td>
       <td className="px-3 text-right tabular-nums">{link.viewCount}</td>
-      <td className={cx('px-3', !ended && 'text-muted')}>{when(link.lastViewedAt)}</td>
-      <td className={cx('px-3', !ended && 'text-muted')}>
-        {ended
-          ? '—'
-          : link.expiresAt
-            ? new Date(link.expiresAt).toLocaleDateString([], { month: 'short', day: 'numeric' })
-            : 'Never'}
-      </td>
       <td className="px-3">
         {ended ? (
-          '—'
+          <span className="text-faint">—</span>
         ) : (
           <Switch
-            label="Allow download"
+            label={`Allow download of ${link.title}`}
             checked={link.allowDownload}
             onChange={(v) => act(updateLink(link.slug, { allowDownload: v }))}
           />
@@ -236,11 +235,11 @@ function LinkRow({ link }: { link: ShareLink }) {
       </td>
       <td className="px-3">
         {ended ? (
-          '—'
+          <span className="text-faint">—</span>
         ) : (
-          <span title={local ? undefined : 'Open Cuecast where you recorded it to host this link'}>
+          <span title={local ? undefined : 'Open Cuecast where you recorded it to share this link'}>
             <Switch
-              label="Keep sharing"
+              label={`Keep sharing ${link.title}`}
               checked={link.keepSharing}
               disabled={!local && !link.keepSharing}
               onChange={(v) => act(updateLink(link.slug, { keepSharing: v }))}
@@ -266,6 +265,7 @@ function LinkRow({ link }: { link: ShareLink }) {
           <div className="inline-flex gap-1">
             <Button
               size="sm"
+              variant="ink"
               onClick={async () => {
                 await navigator.clipboard.writeText(link.url).catch(() => {});
                 toast('Link copied');
