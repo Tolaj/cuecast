@@ -7,9 +7,9 @@
   },
   "scripts": {
     "predev": "node scripts/preflight.mjs",
-    "dev": "turbo run dev --filter=@cuecast/api --filter=@cuecast/web --filter=@cuecast/extension",
+    "dev": "turbo run dev --filter=@cuecast/web --filter=@cuecast/extension",
     "prestart": "node scripts/preflight.mjs",
-    "start": "turbo run start --filter=@cuecast/api --filter=@cuecast/web",
+    "start": "turbo run start --filter=@cuecast/web",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

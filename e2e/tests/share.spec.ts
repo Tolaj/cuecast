@@ -70,9 +70,9 @@ test('viewer sees offline, then connects on its own when the sender comes online
   const viewer = await openViewer(browser, slug);
   await expectViewerState(viewer, 'offline');
   await expect(viewer.getByRole('heading', { name: 'Waiting for the sender' })).toBeVisible();
-  await expect(viewer.getByText(/Checking again in \d s/)).toBeVisible();
 
-  // Sharing again reuses the same link; the viewer retries every 5 s and picks it up.
+  // Sharing again reuses the same link. The viewer's request is still waiting on the server, and
+  // the sender picks it up from its inbox as soon as it starts.
   const again = await sender.evaluate((rid) => window.__cuecast!.share(rid), id);
   expect(again).toBe(slug);
   const got = await receivedFile(viewer, 20_000);

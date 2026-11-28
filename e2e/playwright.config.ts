@@ -31,40 +31,30 @@ export default defineConfig({
       ],
     },
   },
-  webServer: [
-    {
-      // From source, not the production bundle: the bundle has the test-only login compiled out.
-      command: CI ? 'pnpm --filter @cuecast/api start:test' : 'pnpm --filter @cuecast/api dev',
-      url: 'http://localhost:4000/health',
-      reuseExistingServer: !CI,
-      cwd: '..',
-      env: {
-        WEB_ORIGIN: WEB,
-        // The unpacked extension's fixed ID (manifest key).
-        EXTRA_ORIGINS: 'chrome-extension://bellaghpfgphillbcbooimdnhejkhghp',
-        JOIN_RATE_PER_MINUTE: '1000',
-        MONGODB_URL: process.env.MONGODB_URL ?? 'mongodb://localhost:27017',
-        MONGODB_DB: 'cuecast-e2e',
-        JWT_SECRET: process.env.JWT_SECRET ?? 'e2e-only-secret-e2e-only-secret-e2e-only',
-        COOKIE_PATH_PREFIX: '/api',
-        AUTH_TEST_LOGIN: '1',
-        // Every test signs in and fetches ICE servers from the same IP.
-        RATE_LIMIT_AUTH_PER_MINUTE: '1000',
-        RATE_LIMIT_RTC_PER_MINUTE: '1000',
-        RATE_LIMIT_LINKS_PER_MINUTE: '1000',
-      },
+  // One server: the API runs inside the web app at /api.
+  webServer: {
+    command: CI ? 'pnpm --filter @cuecast/web start' : 'pnpm --filter @cuecast/web dev',
+    url: `${WEB}/api/health`,
+    reuseExistingServer: !CI,
+    cwd: '..',
+    timeout: 180_000,
+    env: {
+      NEXT_PUBLIC_E2E: '1',
+      NEXT_PUBLIC_TEST_LOGIN: '1',
+      WEB_ORIGIN: WEB,
+      // The unpacked extension's fixed ID (manifest key).
+      EXTRA_ORIGINS: 'chrome-extension://bellaghpfgphillbcbooimdnhejkhghp',
+      // A throwaway database, never the one in .env.
+      MONGODB_URL: process.env.E2E_MONGODB_URL ?? 'mongodb://127.0.0.1:27017',
+      MONGODB_DB: 'cuecast-e2e',
+      JWT_SECRET: process.env.JWT_SECRET ?? 'e2e-only-secret-e2e-only-secret-e2e-only',
+      AUTH_TEST_LOGIN: '1',
+      // Every test signs in, joins and fetches ICE servers from the same IP.
+      JOIN_RATE_PER_MINUTE: '1000',
+      RATE_LIMIT_PER_MINUTE: '5000',
+      RATE_LIMIT_AUTH_PER_MINUTE: '1000',
+      RATE_LIMIT_RTC_PER_MINUTE: '1000',
+      RATE_LIMIT_LINKS_PER_MINUTE: '1000',
     },
-    {
-      command: CI ? 'pnpm --filter @cuecast/web start' : 'pnpm --filter @cuecast/web dev',
-      url: WEB,
-      reuseExistingServer: !CI,
-      cwd: '..',
-      timeout: 180_000,
-      env: {
-        NEXT_PUBLIC_E2E: '1',
-        NEXT_PUBLIC_TEST_LOGIN: '1',
-        API_ORIGIN: 'http://localhost:4000',
-      },
-    },
-  ],
+  },
 });

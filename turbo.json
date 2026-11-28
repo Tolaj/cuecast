@@ -5,7 +5,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": ["NEXT_PUBLIC_*", "API_ORIGIN", "WEB_ORIGIN", "GOOGLE_CLIENT_ID", "VITE_*"]
+      "env": ["NEXT_PUBLIC_*", "WEB_ORIGIN", "GOOGLE_CLIENT_ID", "VITE_*"]
     },
     "dev": {
       "cache": false,
@@ -21,7 +21,7 @@
     "test:e2e": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["MONGODB_URL", "JWT_SECRET", "CI"]
+      "passThroughEnv": ["E2E_MONGODB_URL", "JWT_SECRET", "CI"]
     },
     "start": {
       "dependsOn": ["build"],

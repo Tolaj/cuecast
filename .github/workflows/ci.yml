@@ -35,7 +35,7 @@ jobs:
         image: mongo:8
         ports: ['27017:27017']
     env:
-      MONGODB_URL: mongodb://localhost:27017
+      E2E_MONGODB_URL: mongodb://localhost:27017
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -49,7 +49,6 @@ jobs:
         env:
           NEXT_PUBLIC_E2E: '1'
           NEXT_PUBLIC_TEST_LOGIN: '1'
-          API_ORIGIN: http://localhost:4000
           VITE_E2E: '1'
           VITE_TEST_LOGIN: '1'
       - run: pnpm --filter @cuecast/e2e exec playwright install --with-deps chromium
