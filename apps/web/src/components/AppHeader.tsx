@@ -2,10 +2,10 @@
 
 import { AgentIcon, Logo, SkipLink, Spinner, cx } from '@cuecast/ui';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { useBridge } from '@/lib/bridge-client';
-import { useSession } from '@/lib/session';
+import { signOut, useSession } from '@/lib/session';
 import { SignInDialog } from './SignInDialog';
 
 const NAV = [
@@ -49,13 +49,7 @@ export function AppHeader() {
         <div className="ml-auto flex items-center gap-3">
           <BridgeChip />
           {session.status === 'signed-in' ? (
-            <Link
-              href="/settings"
-              className="grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-ink text-sm font-semibold text-bg"
-            >
-              <span aria-hidden="true">{initials(session.user.name)}</span>
-              <span className="sr-only">Account settings for {session.user.name}</span>
-            </Link>
+            <AccountMenu name={session.user.name} email={session.user.email} />
           ) : session.status === 'signed-out' ? (
             <button
               type="button"
@@ -99,6 +93,94 @@ function BridgeChip() {
       {c.busy ? <Spinner className="h-4 w-4" /> : <AgentIcon width={17} height={17} />}
       {c.label}
     </Link>
+  );
+}
+
+/** The avatar opens a small menu: who's signed in, where to go, and sign out. */
+function AccountMenu({ name, email }: { name: string; email: string }) {
+  const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const items = () => [
+      ...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
+    ];
+    items()[0]?.focus();
+    const onDoc = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const list = items();
+        const i = list.indexOf(document.activeElement as HTMLElement);
+        const next = e.key === 'ArrowDown' ? i + 1 : i - 1;
+        list[(next + list.length) % list.length]?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const item =
+    'flex w-full items-center rounded-xl px-3 py-2 text-left text-sm hover:bg-raised focus:bg-raised focus:outline-none';
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-ink text-sm font-semibold text-bg transition hover:opacity-85"
+      >
+        <span aria-hidden="true">{initials(name)}</span>
+        <span className="sr-only">Account menu for {name}</span>
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label="Account"
+          className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl bg-surface p-1.5 shadow-[0_16px_40px_-12px_rgb(40_20_10/0.3)] ring-1 ring-line"
+        >
+          <div className="px-3 pb-2.5 pt-2">
+            <p className="truncate text-sm font-medium">{name}</p>
+            <p className="truncate text-[13px] text-muted">{email}</p>
+          </div>
+          <div className="my-1 border-t border-line" />
+          <Link role="menuitem" href="/dashboard" className={item} onClick={() => setOpen(false)}>
+            Your links
+          </Link>
+          <Link role="menuitem" href="/settings" className={item} onClick={() => setOpen(false)}>
+            Settings
+          </Link>
+          <div className="my-1 border-t border-line" />
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            onClick={async () => {
+              setOpen(false);
+              await signOut();
+              router.push('/');
+            }}
+          >
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
