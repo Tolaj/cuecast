@@ -1,5 +1,6 @@
 {
   "$schema": "https://turborepo.com/schema.json",
+  "globalDependencies": [".env"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -21,6 +22,11 @@
       "dependsOn": ["^build"],
       "cache": false,
       "passThroughEnv": ["MONGODB_URL", "JWT_SECRET", "CI"]
+    },
+    "start": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "persistent": true
     }
   }
 }

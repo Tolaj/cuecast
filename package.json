@@ -3,10 +3,13 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.9"
   },
   "scripts": {
-    "dev": "turbo run dev",
+    "predev": "node scripts/preflight.mjs",
+    "dev": "turbo run dev --filter=@cuecast/api --filter=@cuecast/web --filter=@cuecast/extension",
+    "prestart": "node scripts/preflight.mjs",
+    "start": "turbo run start --filter=@cuecast/api --filter=@cuecast/web",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
