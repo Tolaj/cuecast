@@ -63,10 +63,10 @@ export function AgentsSettings() {
       <section id="agents" aria-labelledby="agents-title">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 id="agents-title" className="text-[32px] font-semibold leading-tight">
-              Your AI agent
+            <h2 id="agents-title" className="text-[28px] font-bold">
+              AI agent
             </h2>
-            <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-muted">
+            <p className="mt-1 max-w-xl leading-relaxed text-faint">
               Let Claude Code, Claude Desktop or Cursor start recordings, add chapter markers and
               share them. It talks to this tab through a small bridge on your computer, so the video
               still never leaves it.
@@ -84,9 +84,9 @@ export function AgentsSettings() {
           </span>
         </div>
 
-        <ol className="mt-8 space-y-7 border-t border-line pt-8">
+        <ol className="mt-5 space-y-4">
           <Step n={1} title="Add the server to your agent">
-            <div className="mt-3 inline-flex rounded-full bg-raised p-1 text-xs" role="tablist">
+            <div className="mt-3 flex flex-wrap gap-1.5" role="tablist">
               {CLIENTS.map((c) => (
                 <button
                   key={c.id}
@@ -95,21 +95,23 @@ export function AgentsSettings() {
                   aria-selected={tab === c.id}
                   onClick={() => setTab(c.id)}
                   className={cx(
-                    'rounded-full px-3.5 py-1.5',
-                    tab === c.id ? 'bg-surface font-medium shadow-sm' : 'text-muted',
+                    'h-9 rounded-full border px-4 text-[13px] font-semibold',
+                    tab === c.id ? 'border-ink bg-ink text-bg' : 'border-line',
                   )}
                 >
                   {c.label}
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex items-start gap-3 rounded-2xl bg-[rgb(28_24_20)] px-4 py-3 font-mono text-[13px] text-[rgb(240_234_226)]">
-              {client.kind === 'shell' && <span className="select-none text-white/40">$</span>}
-              <pre className="flex-1 overflow-x-auto whitespace-pre">{client.body}</pre>
+            <div className="on-black mt-3 flex items-start gap-3 rounded-2xl bg-bg px-4 py-3.5 font-mono text-[12.5px]">
+              {client.kind === 'shell' && <span className="select-none text-faint">$</span>}
+              <pre tabIndex={0} className="flex-1 overflow-x-auto whitespace-pre">
+                {client.body}
+              </pre>
               <button
                 type="button"
                 onClick={() => copy(client.body)}
-                className="rounded-full bg-white/10 px-3 py-1 font-sans text-xs text-white hover:bg-white/20"
+                className="rounded-full bg-ink px-4 py-1.5 font-sans text-xs font-semibold text-bg hover:opacity-85"
               >
                 Copy
               </button>
@@ -164,7 +166,7 @@ export function AgentsSettings() {
                     autoComplete="off"
                     spellCheck={false}
                     placeholder="cc_pair_…"
-                    className="w-80 max-w-full rounded-full bg-raised px-4 py-2.5 font-mono text-sm placeholder:text-faint"
+                    className="h-11 w-80 max-w-full rounded-full border border-line px-4 font-mono text-sm placeholder:text-faint"
                   />
                   <label className="sr-only" htmlFor="pairing-port">
                     Port
@@ -175,7 +177,7 @@ export function AgentsSettings() {
                     onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))}
                     inputMode="numeric"
                     title="Bridge port"
-                    className="w-24 rounded-full bg-raised px-4 py-2.5 text-sm tabular-nums"
+                    className="h-11 w-24 rounded-full border border-line px-4 text-sm tabular-nums"
                   />
                   <Button type="submit" variant="ink">
                     Pair this browser
@@ -218,19 +220,11 @@ function Step({
   children: React.ReactNode;
 }) {
   return (
-    <li className="flex gap-4">
-      <span
-        className={cx(
-          'grid h-7 w-7 shrink-0 place-items-center rounded-full text-[13px] font-semibold tabular-nums',
-          muted ? 'bg-raised text-muted' : 'bg-ink text-bg',
-        )}
-      >
-        {n}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="pt-0.5 text-[15px] font-medium">{title}</p>
-        {children}
-      </div>
+    <li className={cx('rounded-card border border-line p-6', muted && 'bg-raised/40')}>
+      <p className="text-base font-semibold">
+        {n}. {title}
+      </p>
+      {children}
     </li>
   );
 }

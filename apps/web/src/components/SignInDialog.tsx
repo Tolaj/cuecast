@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, CheckIcon, Skeleton, Spinner } from '@cuecast/ui';
+import { Button, Logo, Skeleton, Spinner } from '@cuecast/ui';
 import { useEffect, useRef, useState } from 'react';
 import { signInForTesting, signInWithGoogle } from '@/lib/session';
 import { Modal } from './Modal';
@@ -80,7 +80,7 @@ export function SignInDialog({
           theme: 'outline',
           size: 'large',
           text: 'continue_with',
-          shape: 'rectangular',
+          shape: 'pill',
           width: 356,
         });
         setReady(true);
@@ -92,68 +92,75 @@ export function SignInDialog({
   }, [onClose, onSignedIn]);
 
   return (
-    <Modal onClose={onClose} labelledBy="signin-title" className="w-[420px]">
-      <div className="p-7">
-        <h2 id="signin-title" className="text-2xl font-semibold">
-          Sign in to share
-        </h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          Signing in lets us keep your links stable, list them in your dashboard and let you revoke
-          them. Your video still stays on this device.
-        </p>
-        <ul className="mt-5 space-y-2 text-sm">
-          {[
-            'We store the title, length and a small thumbnail',
-            'Never the video itself',
-            "Viewers don't need an account",
-          ].map((t) => (
-            <li key={t} className="flex gap-2">
-              <CheckIcon className="mt-0.5 shrink-0 text-ok" />
-              {t}
-            </li>
-          ))}
-        </ul>
-
-        <div className="mt-7 flex min-h-11 justify-center" aria-busy={busy}>
-          {GOOGLE_CLIENT_ID ? (
-            <>
-              {!ready && !error && <Skeleton className="h-11 w-[356px] max-w-full !rounded-md" />}
-              {busy && (
-                <p role="status" className="flex items-center gap-2 text-sm text-muted">
-                  <Spinner /> Signing you in…
-                </p>
-              )}
-              {/* Stays mounted: Google owns this element. */}
-              <div ref={buttonRef} className={ready && !busy ? undefined : 'hidden'} />
-            </>
-          ) : (
-            !TEST_LOGIN && (
-              <p className="text-sm text-muted">
-                Google sign-in isn&apos;t configured on this server.
-              </p>
-            )
-          )}
-        </div>
-
-        {TEST_LOGIN && <TestLogin onDone={() => (onSignedIn?.(), onClose())} onError={setError} />}
-
-        {error && (
-          <p role="alert" className="mt-4 text-sm text-danger">
-            {error}
+    <Modal onClose={onClose} labelledBy="signin-title" className="w-[440px]">
+      <div className="p-2">
+        <div className="on-black rounded-[22px] bg-bg p-7">
+          <Logo height={22} />
+          <h2 id="signin-title" className="mt-7 text-4xl font-bold leading-[1.05]">
+            Sign in to share.
+          </h2>
+          <p className="mt-2 leading-relaxed text-muted">
+            Your links stay the same, and you can turn them off whenever you like.
           </p>
-        )}
-        <Button variant="ghost" className="mt-3 w-full" onClick={onClose}>
-          Not now
-        </Button>
-        <p className="mt-2 text-center text-xs text-muted">
-          <a
-            href="/privacy"
-            target="_blank"
-            className="underline underline-offset-4 hover:text-ink"
-          >
-            Privacy policy
-          </a>
-        </p>
+        </div>
+        <div className="px-5 pb-3 pt-2">
+          <dl className="text-sm">
+            {[
+              ['Your videos', 'stay on this computer'],
+              ['Title, length, thumbnail', 'saved'],
+              ['Your name and email', 'from Google'],
+            ].map(([what, where]) => (
+              <div key={what} className="flex justify-between gap-4 border-b border-line py-3">
+                <dt>{what}</dt>
+                <dd className="font-mono text-[12.5px] text-faint">{where}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="mt-5 flex min-h-11 justify-center" aria-busy={busy}>
+            {GOOGLE_CLIENT_ID ? (
+              <>
+                {!ready && !error && <Skeleton className="h-11 w-[356px] max-w-full !rounded-md" />}
+                {busy && (
+                  <p role="status" className="flex items-center gap-2 text-sm text-muted">
+                    <Spinner /> Signing you in…
+                  </p>
+                )}
+                {/* Stays mounted: Google owns this element. */}
+                <div ref={buttonRef} className={ready && !busy ? undefined : 'hidden'} />
+              </>
+            ) : (
+              !TEST_LOGIN && (
+                <p className="text-sm text-muted">
+                  Google sign-in isn&apos;t configured on this server.
+                </p>
+              )
+            )}
+          </div>
+
+          {TEST_LOGIN && (
+            <TestLogin onDone={() => (onSignedIn?.(), onClose())} onError={setError} />
+          )}
+
+          {error && (
+            <p role="alert" className="mt-4 text-sm text-danger">
+              {error}
+            </p>
+          )}
+          <Button variant="ghost" className="mt-3 w-full" onClick={onClose}>
+            Not now
+          </Button>
+          <p className="mt-2 text-center text-[12.5px] text-faint">
+            Viewers never need an account.{' '}
+            <a
+              href="/privacy"
+              target="_blank"
+              className="underline underline-offset-4 hover:text-ink"
+            >
+              Privacy policy
+            </a>
+          </p>
+        </div>
       </div>
     </Modal>
   );
