@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   SLUG_LENGTH,
   newSlug,
-  parseClientMessage,
-  parseServerMessage,
+  joinResponseSchema,
+  presenceSchema,
+  pushPayloadSchema,
   recordingMetaSchema,
   rtcConfigSchema,
   slugSchema,
@@ -31,57 +32,30 @@ describe('slugs', () => {
   });
 });
 
-describe('client messages', () => {
-  it('parses host, join and delivered', () => {
-    expect(parseClientMessage(JSON.stringify({ type: 'host', slugs: [SLUG] })).ok).toBe(true);
-    expect(parseClientMessage(JSON.stringify({ type: 'join', slug: SLUG })).ok).toBe(true);
-    expect(
-      parseClientMessage(
-        JSON.stringify({ type: 'delivered', slug: SLUG, viewerId: 'viewer-123', bytes: 10 }),
-      ).ok,
-    ).toBe(true);
-  });
-
-  it('tells sender and viewer signals apart by `to`', () => {
-    const offer = { sdp: { type: 'offer', sdp: 'v=0' } };
-    const host = parseClientMessage(
-      JSON.stringify({ type: 'signal', to: 'viewer-123', data: offer }),
-    );
-    const viewer = parseClientMessage(JSON.stringify({ type: 'signal', data: offer }));
-    expect(host.ok && 'to' in host.value).toBe(true);
-    expect(viewer.ok && !('to' in viewer.value)).toBe(true);
-  });
-
-  it('accepts ICE candidates', () => {
-    const msg = {
-      type: 'signal',
-      data: {
-        candidate: {
-          candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host',
-          sdpMid: '0',
-          sdpMLineIndex: 0,
-        },
-      },
-    };
-    expect(parseClientMessage(JSON.stringify(msg)).ok).toBe(true);
-  });
-
-  it('rejects junk', () => {
-    expect(parseClientMessage('not json').ok).toBe(false);
-    expect(parseClientMessage(JSON.stringify({ type: 'nope' })).ok).toBe(false);
-    expect(parseClientMessage(JSON.stringify({ type: 'host', slugs: ['tiny'] })).ok).toBe(false);
-    expect(parseClientMessage(JSON.stringify({ type: 'host', slugs: [] })).ok).toBe(false);
-    expect(parseClientMessage(JSON.stringify({ type: 'join', slug: 'bad slug!!' })).ok).toBe(false);
-    expect(parseClientMessage(JSON.stringify({ type: 'signal', data: { foo: 1 } })).ok).toBe(false);
-  });
-});
-
-describe('server messages', () => {
-  it('parses every refusal reason', () => {
-    for (const reason of ['offline', 'revoked', 'expired', 'full', 'not-found']) {
-      expect(parseServerMessage(JSON.stringify({ type: 'refused', reason })).ok).toBe(true);
+describe('signaling', () => {
+  it('accepts a join answer or a refusal, nothing else', () => {
+    const ok = { ok: true, sessionId: 'a'.repeat(22), key: 'b'.repeat(22), senderOnline: true };
+    expect(joinResponseSchema.safeParse(ok).success).toBe(true);
+    for (const reason of ['revoked', 'expired', 'full', 'not-found']) {
+      expect(joinResponseSchema.safeParse({ ok: false, reason }).success).toBe(true);
     }
-    expect(parseServerMessage(JSON.stringify({ type: 'refused', reason: 'other' })).ok).toBe(false);
+    expect(joinResponseSchema.safeParse({ ok: false, reason: 'other' }).success).toBe(false);
+  });
+
+  it('validates presence and push payloads', () => {
+    const push = { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'k', auth: 'a' } };
+    expect(presenceSchema.safeParse({ deviceId: 'device-123', online: true, push }).success).toBe(
+      true,
+    );
+    expect(presenceSchema.safeParse({ deviceId: '', online: true }).success).toBe(false);
+    expect(
+      pushPayloadSchema.safeParse({
+        type: 'viewer',
+        slug: SLUG,
+        sessionId: 's'.repeat(22),
+        title: 'Demo',
+      }).success,
+    ).toBe(true);
   });
 });
 
