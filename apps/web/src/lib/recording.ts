@@ -196,6 +196,11 @@ function getRecorder(): ScreenRecorder {
 
 export const isRecordingSupported = (): boolean => ScreenRecorder.isSupported();
 
+/** The video being captured right now, for a live preview. */
+export function liveVideoTrack(): MediaStreamTrack | null {
+  return recorder?.videoTrack ?? null;
+}
+
 async function doStart(opts: StartOptions): Promise<void> {
   const r = getRecorder();
   if (r.state !== 'idle') throw new RecordingError('already-recording', 'Already recording');

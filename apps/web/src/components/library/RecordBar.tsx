@@ -2,7 +2,8 @@
 
 import { formatDuration, type CaptureSource } from '@cuecast/core';
 import { Button, Kbd, MarkerIcon, PauseIcon, PlayIcon, Spinner, cx } from '@cuecast/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { liveVideoTrack } from '@/lib/recording';
 import type { RecorderApi } from '@/lib/use-recorder';
 
 const SOURCES: { value: CaptureSource; label: string }[] = [
@@ -102,42 +103,45 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
   }, [addMarker]);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="rounded-card border border-line bg-surface p-7">
-        <p
-          className={cx(
-            'flex items-center gap-2 font-semibold',
-            paused ? 'text-muted' : 'text-rec',
-          )}
-        >
-          <span
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="flex flex-wrap items-center gap-7 rounded-card border border-line bg-surface p-7">
+        <div className="min-w-0 flex-[1_1_360px]">
+          <p
             className={cx(
-              'h-2.5 w-2.5 rounded-full',
-              paused ? 'bg-faint' : 'animate-rec-pulse bg-rec',
+              'flex items-center gap-2 font-semibold',
+              paused ? 'text-muted' : 'text-rec',
             )}
-            aria-hidden="true"
-          />
-          {paused ? 'Paused' : 'Recording'}
-        </p>
-        <p
-          className="mt-5 font-mono text-[72px] font-medium leading-none tracking-[-0.05em] tabular-nums sm:text-[96px]"
-          data-testid="timer"
-        >
-          {formatDuration(recorder.elapsedMs)}
-        </p>
-        <div className="mt-8 flex flex-wrap items-center gap-2.5">
-          <Button onClick={paused ? recorder.resume : recorder.pause}>
-            {paused ? <PlayIcon /> : <PauseIcon />}
-            {paused ? 'Resume' : 'Pause'}
-          </Button>
-          <Button onClick={() => recorder.addMarker()}>
-            <MarkerIcon />
-            Add marker <Kbd>M</Kbd>
-          </Button>
-          <Button variant="ink" className="ml-auto" onClick={recorder.stop}>
-            Stop and save
-          </Button>
+          >
+            <span
+              className={cx(
+                'h-2.5 w-2.5 rounded-full',
+                paused ? 'bg-faint' : 'animate-rec-pulse bg-rec',
+              )}
+              aria-hidden="true"
+            />
+            {paused ? 'Paused' : 'Recording'}
+          </p>
+          <p
+            className="mt-5 font-mono text-[72px] font-medium leading-none tracking-[-0.05em] tabular-nums sm:text-[96px]"
+            data-testid="timer"
+          >
+            {formatDuration(recorder.elapsedMs)}
+          </p>
+          <div className="mt-8 flex flex-wrap items-center gap-2.5">
+            <Button onClick={paused ? recorder.resume : recorder.pause}>
+              {paused ? <PlayIcon /> : <PauseIcon />}
+              {paused ? 'Resume' : 'Pause'}
+            </Button>
+            <Button onClick={() => recorder.addMarker()}>
+              <MarkerIcon />
+              Add marker <Kbd>M</Kbd>
+            </Button>
+            <Button variant="ink" className="ml-auto" onClick={recorder.stop}>
+              Stop and save
+            </Button>
+          </div>
         </div>
+        <LivePreview paused={paused} />
       </div>
 
       <div className="rounded-card border border-line bg-surface p-5">
@@ -192,5 +196,46 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
         </form>
       </div>
     </div>
+  );
+}
+
+/** What is being captured, live. Muted: the recording keeps its audio. */
+function LivePreview({ paused }: { paused: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [has, setHas] = useState(false);
+  useEffect(() => {
+    const track = liveVideoTrack();
+    const v = ref.current;
+    setHas(!!track);
+    if (!track || !v) return;
+    v.srcObject = new MediaStream([track]);
+    void v.play().catch(() => {});
+    return () => {
+      v.srcObject = null;
+    };
+  }, []);
+  return (
+    <figure className="relative m-0 aspect-video w-full max-w-[440px] flex-[1_1_280px] overflow-hidden rounded-2xl border border-line bg-black">
+      <video
+        ref={ref}
+        muted
+        playsInline
+        aria-label="Live preview of what is being recorded"
+        className={cx('h-full w-full object-contain', paused && 'opacity-40')}
+      />
+      {!has && (
+        <figcaption className="absolute inset-0 grid place-items-center text-sm text-white/70">
+          Preview not available
+        </figcaption>
+      )}
+      {paused && has && (
+        <figcaption className="absolute inset-0 grid place-items-center text-sm font-semibold text-white">
+          Paused
+        </figcaption>
+      )}
+      <span className="absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-1 text-xs font-semibold text-white">
+        Live preview
+      </span>
+    </figure>
   );
 }
