@@ -136,8 +136,20 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
               <MarkerIcon />
               Add marker <Kbd>M</Kbd>
             </Button>
-            <Button variant="ink" className="ml-auto" onClick={recorder.stop}>
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+            <Button variant="ink" onClick={recorder.stop}>
               Stop and save
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                if (window.confirm('Discard this recording? Nothing will be saved.')) {
+                  recorder.discard();
+                }
+              }}
+            >
+              Discard
             </Button>
           </div>
         </div>

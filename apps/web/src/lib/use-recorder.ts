@@ -5,6 +5,7 @@ import type { Marker } from '@cuecast/protocol';
 import { useEffect, useState } from 'react';
 import {
   addMarker,
+  discardRecording,
   isRecordingSupported,
   pauseRecording,
   resumeRecording,
@@ -29,6 +30,7 @@ export interface RecorderApi {
   pause: () => void;
   resume: () => void;
   stop: () => void;
+  discard: () => void;
   addMarker: (label?: string) => void;
 }
 
@@ -56,6 +58,7 @@ export function useRecorder(): RecorderApi {
     pause: safe(pauseRecording),
     resume: safe(resumeRecording),
     stop: safe(() => void stopRecording()),
+    discard: safe(discardRecording),
     addMarker: (label?: string) => {
       try {
         addMarker(label);

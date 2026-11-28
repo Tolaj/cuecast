@@ -72,6 +72,8 @@ function set(patch: Partial<RecordingSnapshot>): void {
 let recorder: ScreenRecorder | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
 let pendingTitle: string | undefined;
+/** Set while the person throws the current recording away: stopping then saves nothing. */
+let discarding = false;
 
 /**
  * Crash safety: every 1 s timeslice is written to IndexedDB while recording, so a closed or crashed
@@ -184,6 +186,14 @@ function getRecorder(): ScreenRecorder {
       const title = pendingTitle;
       pendingTitle = undefined;
       set({ markers: [], elapsedMs: 0, agent: null });
+      if (discarding) {
+        discarding = false;
+        // Drop the crash copy too, so it isn't offered for recovery later.
+        endCrashSafety(true);
+        for (const w of stopWaiters.splice(0)) w(null);
+        toast('Recording discarded.');
+        return;
+      }
       void persist(result, title).then((rec) => {
         endCrashSafety(!!rec);
         for (const w of stopWaiters.splice(0)) w(rec);
@@ -329,6 +339,15 @@ export function stopRecording(): Promise<StoredRecording | null> {
   const saved = new Promise<StoredRecording | null>((resolve) => stopWaiters.push(resolve));
   void r.stop().catch(() => {});
   return saved;
+}
+
+/** Stops without saving anything. */
+export function discardRecording(): void {
+  const r = requireLive();
+  discarding = true;
+  void r.stop().catch(() => {
+    discarding = false;
+  });
 }
 
 export function elapsedMs(): number {
