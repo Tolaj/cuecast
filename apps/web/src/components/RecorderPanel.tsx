@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDuration, type CaptureSource } from '@cuecast/core';
+import { formatBytes, formatDuration, type CaptureSource } from '@cuecast/core';
 import {
   Button,
   Card,
@@ -15,6 +15,7 @@ import {
   cx,
 } from '@cuecast/ui';
 import { useEffect, useState, type ComponentType, type SVGProps } from 'react';
+import { useLibrary } from '@/lib/library';
 import type { RecorderApi } from '@/lib/use-recorder';
 
 const SOURCES: {
@@ -41,14 +42,16 @@ function IdlePanel({ recorder }: { recorder: RecorderApi }) {
   return (
     <div className="grid items-end gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-16">
       <div className="pb-2">
-        <h1 className="text-[44px] font-semibold leading-[1.02] sm:text-[60px]">
-          Record your screen.
-          <span className="block text-muted">Keep it on your computer.</span>
+        <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">
+          Show it once.
+          <br />
+          Send it without uploading.
         </h1>
-        <p className="mt-6 max-w-md text-[17px] leading-relaxed text-muted">
-          Nothing is uploaded. When you share a link, the video goes straight from this browser to
-          whoever opens it.
+        <p className="mt-5 max-w-md text-[17px] leading-relaxed text-muted">
+          Your link plays the video straight from this browser. No upload, no waiting for it to
+          process, and it stops working the moment you revoke it.
         </p>
+        <OnThisComputer />
       </div>
 
       <div className="rounded-[28px] bg-surface p-3 shadow-[0_1px_0_rgb(0_0_0/0.04),0_24px_48px_-28px_rgb(60_30_10/0.25)]">
@@ -119,6 +122,36 @@ function IdlePanel({ recorder }: { recorder: RecorderApi }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The user's own numbers, which say more than a tagline. */
+function OnThisComputer() {
+  const { loaded, recordings } = useLibrary();
+  if (!loaded) return <div className="mt-8 h-[52px]" aria-hidden="true" />;
+  const bytes = recordings.reduce((sum, r) => sum + r.size, 0);
+  const minutes = Math.round(recordings.reduce((sum, r) => sum + r.durationMs, 0) / 60_000);
+  const stats = [
+    {
+      value: String(recordings.length),
+      label: recordings.length === 1 ? 'recording' : 'recordings',
+    },
+    { value: minutes < 1 && recordings.length ? '<1' : String(minutes), label: 'minutes' },
+    { value: formatBytes(bytes), label: 'on this computer' },
+    { value: '0 B', label: 'video uploaded' },
+  ];
+  return (
+    <dl className="mt-8 flex flex-wrap gap-x-8 gap-y-4">
+      {stats.map((s) => (
+        <div key={s.label}>
+          <dt className="sr-only">{s.label}</dt>
+          <dd className="font-display text-2xl font-semibold tabular-nums">{s.value}</dd>
+          <dd className="text-[13px] text-muted" aria-hidden="true">
+            {s.label}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

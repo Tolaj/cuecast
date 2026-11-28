@@ -74,14 +74,15 @@ export function AppHeader() {
   );
 }
 
+/** Says nothing until an AI agent is paired; then one plain word about it, no badge. */
 function BridgeChip() {
   const { status } = useBridge();
-  const copy: Record<typeof status, { label: string; dot: string }> = {
-    unpaired: { label: 'not paired', dot: 'bg-faint' },
-    connecting: { label: 'connecting', dot: 'bg-warn' },
-    unreachable: { label: 'agent not running', dot: 'bg-faint' },
-    connected: { label: 'connected', dot: 'bg-ok' },
-    'bad-token': { label: 'pair again', dot: 'bg-danger' },
+  if (status === 'unpaired') return null;
+  const copy: Record<Exclude<typeof status, 'unpaired'>, { label: string; tone: string }> = {
+    connected: { label: 'Agent connected', tone: 'text-ok' },
+    connecting: { label: 'Agent connecting…', tone: 'text-muted' },
+    unreachable: { label: 'Agent offline', tone: 'text-muted' },
+    'bad-token': { label: 'Pair your agent again', tone: 'text-warn' },
   };
   const c = copy[status];
   return (
@@ -89,10 +90,9 @@ function BridgeChip() {
       href="/settings#agents"
       data-testid="bridge-chip"
       data-status={status}
-      className="hidden items-center gap-2 rounded-full px-1 py-1 text-[13px] text-muted hover:text-ink sm:inline-flex"
+      className={cx('hidden text-[13px] font-medium hover:underline sm:inline', c.tone)}
     >
-      <span className={cx('h-1.5 w-1.5 rounded-full', c.dot)} aria-hidden="true" />
-      AI agent: {c.label}
+      {c.label}
     </Link>
   );
 }
