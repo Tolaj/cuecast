@@ -179,3 +179,15 @@ export function Spinner({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/** First focusable element on every page: jumps keyboard users past the header. */
+export function SkipLink({ target = 'main' }: { target?: string }) {
+  return (
+    <a
+      href={`#${target}`}
+      className="sr-only z-50 rounded-ctl bg-ink px-4 py-2 text-sm font-medium text-bg focus:not-sr-only focus:fixed focus:left-4 focus:top-3"
+    >
+      Skip to content
+    </a>
+  );
+}

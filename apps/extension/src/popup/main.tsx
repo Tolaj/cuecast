@@ -53,10 +53,10 @@ function Popup() {
             type="button"
             onClick={openLibrary}
             title={auth.user.email}
-            aria-label={`Signed in as ${auth.user.name}`}
             className="grid h-8 w-8 place-items-center rounded-full bg-raised text-xs font-semibold"
           >
-            {auth.user.name.slice(0, 1).toUpperCase()}
+            <span aria-hidden="true">{auth.user.name.slice(0, 1).toUpperCase()}</span>
+            <span className="sr-only">Signed in as {auth.user.name}. Open library</span>
           </button>
         ) : auth.user === null ? (
           <SignIn onSignedIn={auth.setUser} onError={setError} />

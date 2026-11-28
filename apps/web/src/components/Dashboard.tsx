@@ -15,7 +15,11 @@ import { SignInDialog } from './SignInDialog';
 export function Dashboard() {
   return (
     <AppShell>
-      <main className="mx-auto max-w-[1120px] px-6 pb-28 pt-10">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="outline-none mx-auto max-w-[1120px] px-6 pb-28 pt-10"
+      >
         <DashboardBody />
       </main>
     </AppShell>
@@ -252,7 +256,7 @@ function LinkRow({ link }: { link: ShareLink }) {
               aria-expanded={menu}
               onClick={() => setMenu((m) => !m)}
             >
-              ···
+              <span aria-hidden="true">···</span>
             </Button>
           </div>
         )}

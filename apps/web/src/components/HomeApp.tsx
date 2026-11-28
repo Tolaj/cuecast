@@ -22,7 +22,12 @@ export function HomeApp() {
 
   return (
     <AppShell recording={live}>
-      <main className="mx-auto max-w-[1120px] px-6 pb-28 pt-10" ref={topRef}>
+      <main
+        id="main"
+        tabIndex={-1}
+        className="outline-none mx-auto max-w-[1120px] px-6 pb-28 pt-10"
+        ref={topRef}
+      >
         {!live && <RecoveryNotice />}
         {live ? (
           <>

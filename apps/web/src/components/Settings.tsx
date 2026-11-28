@@ -13,7 +13,11 @@ import { SignInDialog } from './SignInDialog';
 export function Settings() {
   return (
     <AppShell>
-      <main className="mx-auto max-w-[760px] space-y-6 px-6 pb-28 pt-10">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="outline-none mx-auto max-w-[760px] space-y-6 px-6 pb-28 pt-10"
+      >
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <AccountSection />
         <AgentsSettings />

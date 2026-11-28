@@ -143,7 +143,7 @@ function RecordingCard({
       <button
         type="button"
         onClick={onPlay}
-        aria-label={`Play ${rec.name}`}
+        aria-label={`Play ${rec.name}, ${formatDuration(rec.durationMs)}${rec.markers.length ? `, ${rec.markers.length} markers` : ''}`}
         className={cx(
           'relative block aspect-video w-full overflow-hidden',
           !thumb && 'thumb-placeholder',
@@ -151,11 +151,17 @@ function RecordingCard({
       >
         {/* A plain <img>: it's a local blob URL, so next/image has nothing to optimize. */}
         {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
-        <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">
+        <span
+          aria-hidden="true"
+          className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white"
+        >
           {formatDuration(rec.durationMs)}
         </span>
         {rec.markers.length > 0 && (
-          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] text-white">
+          <span
+            aria-hidden="true"
+            className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] text-white"
+          >
             <MarkerIcon width={12} height={12} fill="currentColor" />
             {rec.markers.length}
           </span>

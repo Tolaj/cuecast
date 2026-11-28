@@ -1,6 +1,6 @@
 'use client';
 
-import { Logo, cx } from '@cuecast/ui';
+import { Logo, SkipLink, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
@@ -21,6 +21,7 @@ export function AppHeader() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface/85 backdrop-blur">
+      <SkipLink />
       <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-8 px-6">
         <Link href="/" className="rounded-md text-ink" aria-label="Cuecast home">
           <Logo height={30} />
@@ -48,10 +49,10 @@ export function AppHeader() {
           {session.status === 'signed-in' ? (
             <Link
               href="/settings"
-              aria-label={`Account: ${session.user.name}`}
               className="grid h-9 w-9 place-items-center overflow-hidden rounded-full bg-raised text-sm font-semibold"
             >
-              {initials(session.user.name)}
+              <span aria-hidden="true">{initials(session.user.name)}</span>
+              <span className="sr-only">Account settings for {session.user.name}</span>
             </Link>
           ) : session.status === 'signed-out' ? (
             <button
@@ -105,6 +106,7 @@ function initials(name: string): string {
 export function ViewerHeader() {
   return (
     <header className="border-b border-line">
+      <SkipLink />
       <div className="mx-auto flex h-14 max-w-[1120px] items-center px-6">
         <Link href="/" className="rounded-md text-ink" aria-label="Cuecast home">
           <Logo height={24} />

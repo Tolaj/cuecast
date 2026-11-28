@@ -123,7 +123,7 @@ export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
   return (
     <>
       <ViewerHeader />
-      <main className="mx-auto max-w-[1120px] px-6 py-10">
+      <main id="main" tabIndex={-1} className="outline-none mx-auto max-w-[1120px] px-6 py-10">
         {streaming && (state.kind === 'receiving' || state.kind === 'ready') ? (
           <Streaming
             state={state}

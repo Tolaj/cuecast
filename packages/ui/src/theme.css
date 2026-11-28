@@ -12,10 +12,11 @@
   --ink: rgb(28 25 23);
   --muted: rgb(87 83 78);
   --faint: rgb(120 114 108);
-  --accent: rgb(234 72 37);
+  /* Darker than the logo coral (#EA4825) so white text on it meets WCAG AA (5.2:1). */
+  --accent: rgb(200 55 22);
   --accent-ink: rgb(255 255 255);
   --accent-soft: rgb(254 236 230);
-  --ok: rgb(22 135 74);
+  --ok: rgb(18 115 62);
   --ok-soft: rgb(228 244 234);
   --warn: rgb(160 90 8);
   --warn-soft: rgb(253 243 225);
@@ -122,5 +123,17 @@
   animation: cc-pulse 1.4s ease-in-out infinite;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
+  }
+}
+
+/* Respect the system setting: no transitions or animations for people who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

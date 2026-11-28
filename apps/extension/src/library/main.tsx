@@ -13,7 +13,7 @@ import {
   type StoredRecording,
 } from '@cuecast/core';
 import type { Link, Me } from '@cuecast/protocol';
-import { Button, Chip, CloseIcon, Logo, ProgressBar, cx } from '@cuecast/ui';
+import { Button, Chip, CloseIcon, Logo, ProgressBar, SkipLink, cx } from '@cuecast/ui';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN, WEB_ORIGIN } from '../shared/config';
@@ -60,6 +60,7 @@ function Library() {
 
   return (
     <>
+      <SkipLink />
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-4 px-6">
           <Logo height={30} />
@@ -112,7 +113,11 @@ function Library() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1120px] px-6 pb-24 pt-10">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="outline-none mx-auto max-w-[1120px] px-6 pb-24 pt-10"
+      >
         <Recovery onRecovered={reload} />
 
         <div className="mt-8 flex flex-wrap items-end justify-between gap-6">

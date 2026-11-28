@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import AxeBuilder from '@axe-core/playwright';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { CAPTURE_TARGET_TITLE } from '../playwright.config';
 import { receivedFile } from './helpers';
@@ -154,6 +155,39 @@ test.describe('Chrome extension', () => {
       const got = await receivedFile(viewer);
       expect(got).toMatchObject({ size, complete: true });
       await viewerCtx.close();
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('popup and library pass the accessibility audit', async () => {
+    const ctx = await launchWithExtension();
+    try {
+      const popup = await extensionPage(ctx);
+      await send(popup, { target: 'offscreen', type: 'e2e.seed', size: 4096, name: 'Audit clip' });
+      for (const [path, ready] of [
+        ['popup.html', 'Record this tab'],
+        ['library.html', 'Recordings in the extension'],
+      ] as const) {
+        const page = await ctx.newPage();
+        await page.goto(`chrome-extension://${EXT_ID}/${path}`);
+        await expect(page.getByText(ready).first()).toBeVisible();
+        for (const scheme of ['light', 'dark'] as const) {
+          await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+          await page.evaluate(
+            () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+          );
+          const result = await new AxeBuilder({ page })
+            .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+            .analyze();
+          expect(
+            result.violations.map(
+              (v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 100)).join(' | ')}`,
+            ),
+            `${path} [${scheme}]`,
+          ).toEqual([]);
+        }
+      }
     } finally {
       await ctx.close();
     }
