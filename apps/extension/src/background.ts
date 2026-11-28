@@ -1,6 +1,6 @@
 import { tokenResponseSchema, meSchema, type Me } from '@cuecast/protocol';
 import { z } from 'zod';
-import { API_ORIGIN, GOOGLE_CLIENT_ID, TEST_LOGIN } from './shared/config';
+import { API_BASE, GOOGLE_CLIENT_ID, TEST_LOGIN } from './shared/config';
 import {
   backgroundRequestSchema,
   extStateSchema,
@@ -88,7 +88,7 @@ async function clearTokens(): Promise<void> {
 }
 
 async function postJson(path: string, body: unknown): Promise<Response> {
-  return fetch(`${API_ORIGIN}${path}`, {
+  return fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -270,7 +270,61 @@ listen('background', backgroundRequestSchema, async (msg) => {
     case 'ensureOffscreen':
       await ensureOffscreen();
       return true;
+    case 'push.subscribe':
+      return subscribePush(msg.key);
   }
+});
+
+/** The parts of the service worker scope we use (the DOM lib doesn't include worker types). */
+interface PushWorkerScope {
+  registration: { pushManager: PushManager };
+  addEventListener(
+    type: 'push',
+    fn: (event: { waitUntil(p: Promise<unknown>): void }) => void,
+  ): void;
+}
+const worker = self as unknown as PushWorkerScope;
+
+function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
+  const pad = '='.repeat((4 - (base64url.length % 4)) % 4);
+  const raw = atob((base64url + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  const out = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Extensions may receive pushes without showing a notification, so the server can wake the
+ * offscreen sender when a viewer arrives and the extension makes no requests in between.
+ */
+async function subscribePush(key: string): Promise<PushSubscriptionJSON | null> {
+  try {
+    const applicationServerKey = keyBytes(key);
+    let sub = await worker.registration.pushManager.getSubscription();
+    const current = sub?.options.applicationServerKey;
+    if (sub && current) {
+      const a = new Uint8Array(current);
+      if (
+        a.length !== applicationServerKey.length ||
+        a.some((v, i) => v !== applicationServerKey[i])
+      ) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+    }
+    sub ??= await worker.registration.pushManager.subscribe({
+      userVisibleOnly: false,
+      applicationServerKey,
+    });
+    return sub.toJSON();
+  } catch {
+    // No push service (e.g. Chromium without Google services): the sender long-polls instead.
+    return null;
+  }
+}
+
+worker.addEventListener('push', (event) => {
+  event.waitUntil(toOffscreen({ target: 'offscreen', type: 'signal.wake' }).catch(() => undefined));
 });
 
 // Badge mirrors the recorder state broadcast by the offscreen document.

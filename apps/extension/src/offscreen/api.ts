@@ -1,5 +1,5 @@
 import { apiErrorSchema } from '@cuecast/protocol';
-import { API_ORIGIN } from '../shared/config';
+import { API_BASE } from '../shared/config';
 import { call } from '../shared/messages';
 
 /** The service worker owns the tokens (chrome.storage isn't available here) and refreshes them. */
@@ -23,7 +23,7 @@ export async function api<T>(
 ): Promise<T> {
   const token = await getAccessToken();
   if (!token) throw new ApiError(401, 'not-signed-in', 'Not signed in');
-  const res = await fetch(`${API_ORIGIN}${path}`, {
+  const res = await fetch(`${API_BASE}${path}`, {
     method: init.method ?? 'GET',
     headers: {
       authorization: `Bearer ${token}`,

@@ -40,6 +40,8 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('share'), recordingId: z.string().min(1).max(64) }),
   /** Re-read links and hosting after sign-in, sign-out or a library change. */
   z.object({ type: z.literal('sync') }),
+  /** A push said a viewer is waiting: check the signaling inbox now. */
+  z.object({ type: z.literal('signal.wake') }),
   z.object({ type: z.literal('bridge.pair'), code: z.string().max(200), port: z.number().int() }),
   z.object({ type: z.literal('bridge.unpair') }),
   /** This device's links, for the library page. */
@@ -82,6 +84,8 @@ export const backgroundRequestSchema = z.discriminatedUnion('type', [
   /** A valid access token for the API, refreshed if needed. Null when signed out. */
   z.object({ type: z.literal('auth.token') }),
   z.object({ type: z.literal('ensureOffscreen') }),
+  /** Push subscriptions live in the service worker; the offscreen sender asks for one here. */
+  z.object({ type: z.literal('push.subscribe'), key: z.string().min(20).max(200) }),
 ]);
 export type BackgroundRequest = z.infer<typeof backgroundRequestSchema>;
 

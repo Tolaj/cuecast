@@ -18,6 +18,7 @@ import {
   setKeepSharing,
   shareRecording,
   sync,
+  wake,
 } from './sender';
 
 /** The offscreen document: the extension's always-on recorder, share host and agent bridge. */
@@ -69,6 +70,9 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
       const link = await shareRecording(msg.recordingId);
       return { url: link.url, slug: link.slug };
     }
+    case 'signal.wake':
+      await wake();
+      return true;
     case 'sync':
       await sync();
       return state();

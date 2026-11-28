@@ -1,11 +1,13 @@
-import { ShareHost, thumbnailDataUrl } from '@cuecast/core';
+import { ShareHost, httpSenderSignaling, thumbnailDataUrl } from '@cuecast/core';
 import {
   DEFAULT_ICE_SERVERS,
+  pushSubscriptionSchema,
   rtcConfigSchema,
   type CreateLink,
   type Link,
 } from '@cuecast/protocol';
-import { API_ORIGIN, WS_URL } from '../shared/config';
+import { API_BASE } from '../shared/config';
+import { call } from '../shared/messages';
 import { api, getAccessToken } from './api';
 import { store } from './recording';
 
@@ -43,7 +45,7 @@ let rtc: { config: RTCConfiguration; until: number } | null = null;
 async function getRtcConfig(): Promise<RTCConfiguration> {
   if (rtc && Date.now() < rtc.until) return rtc.config;
   try {
-    const res = await fetch(`${API_ORIGIN}/rtc-config`, { cache: 'no-store' });
+    const res = await fetch(`${API_BASE}/rtc-config`, { cache: 'no-store' });
     const { iceServers, expiresAt } = rtcConfigSchema.parse(await res.json());
     rtc = {
       config: { iceServers },
@@ -55,12 +57,29 @@ async function getRtcConfig(): Promise<RTCConfiguration> {
   return rtc.config;
 }
 
+// No cookies here: every request carries the worker's bearer token.
+const signaling = httpSenderSignaling(async (path, init = {}) => {
+  const token = await getAccessToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set('authorization', `Bearer ${token}`);
+  return fetch(`${API_BASE}${path}`, { cache: 'no-store', ...init, headers });
+});
+
+async function subscribePush(key: string) {
+  const sub = await call<unknown>({ target: 'background', type: 'push.subscribe', key });
+  const parsed = pushSubscriptionSchema.safeParse(sub);
+  return parsed.success ? parsed.data : null;
+}
+
+/** A push said a viewer is waiting. */
+export const wake = (): Promise<void> => host?.wake() ?? Promise.resolve();
+
 function getHost(): ShareHost {
   host ??= new ShareHost({
-    wsUrl: WS_URL,
+    signaling,
+    deviceId: deviceId(),
     getRtcConfig,
-    // No cookies here: authenticate the socket with a bearer token.
-    getAuthToken: getAccessToken,
+    subscribePush,
     onUnauthenticated: async () => !!(await getAccessToken()),
     onStatus: () => onChange(),
     onLinkError: () => void sync(),
