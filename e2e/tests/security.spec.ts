@@ -17,13 +17,14 @@ test('pages send a nonce-based CSP and nothing is blocked', async ({ page }) => 
   expect(csp).toContain("object-src 'none'");
 
   // The app actually ran (hydrated) under that policy.
+  await page.goto('/library');
   await expect(page.getByRole('button', { name: 'Start recording' })).toBeEnabled();
 
   // A new nonce for every request.
   const second = await page.goto('/');
   expect(second?.headers()['content-security-policy']).not.toBe(csp);
 
-  for (const path of ['/dashboard', '/settings', '/v/AAAAAAAAAAAAAAAA']) await page.goto(path);
+  for (const path of ['/library', '/settings', '/v/AAAAAAAAAAAAAAAA']) await page.goto(path);
   expect(violations).toEqual([]);
 });
 

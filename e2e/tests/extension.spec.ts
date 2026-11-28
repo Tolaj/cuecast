@@ -47,6 +47,8 @@ async function launchWithExtension(): Promise<BrowserContext> {
 async function extensionPage(ctx: BrowserContext): Promise<Page> {
   const page = await ctx.newPage();
   await page.goto(`chrome-extension://${EXT_ID}/popup.html`);
+  // The recorder lives in the offscreen document; wait until it can answer.
+  await send(page, { target: 'background', type: 'ensureOffscreen' });
   return page;
 }
 
