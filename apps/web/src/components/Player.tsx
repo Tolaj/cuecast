@@ -2,7 +2,7 @@
 
 import { fixDuration } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
-import { cx } from '@cuecast/ui';
+import { Spinner, cx } from '@cuecast/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChapterList, MarkerTrack } from './MarkerTrack';
 
@@ -29,6 +29,7 @@ export function Player({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [currentMs, setCurrentMs] = useState(0);
+  const [buffering, setBuffering] = useState(true);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -57,7 +58,16 @@ export function Player({
 
   return (
     <div className={cx('grid', hasChapters && 'lg:grid-cols-[1fr_300px]', className)}>
-      <div className="bg-black">
+      <div className="relative bg-black">
+        {buffering && (
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 grid aspect-video place-items-center text-white"
+          >
+            <Spinner className="h-9 w-9" />
+            <span className="sr-only">Loading video</span>
+          </div>
+        )}
         <video
           ref={videoRef}
           controls
@@ -65,6 +75,13 @@ export function Player({
           data-testid="player"
           data-streaming={streamSrc ? 'true' : undefined}
           className="aspect-video w-full bg-black"
+          onLoadStart={() => setBuffering(true)}
+          onWaiting={() => setBuffering(true)}
+          onLoadedData={() => setBuffering(false)}
+          onCanPlay={() => setBuffering(false)}
+          onPlaying={() => setBuffering(false)}
+          onSeeked={() => setBuffering(false)}
+          onError={() => setBuffering(false)}
           onTimeUpdate={(e) => setCurrentMs(e.currentTarget.currentTime * 1000)}
         />
         {hasChapters && (

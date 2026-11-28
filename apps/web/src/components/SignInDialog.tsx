@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, CheckIcon } from '@cuecast/ui';
+import { Button, CheckIcon, Skeleton, Spinner } from '@cuecast/ui';
 import { useEffect, useRef, useState } from 'react';
 import { signInForTesting, signInWithGoogle } from '@/lib/session';
 import { Modal } from './Modal';
@@ -51,6 +51,8 @@ export function SignInDialog({
   const buttonRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // False until Google's script has drawn its button.
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return;
@@ -81,6 +83,7 @@ export function SignInDialog({
           shape: 'rectangular',
           width: 356,
         });
+        setReady(true);
       })
       .catch((e: Error) => setError(e.message));
     return () => {
@@ -113,7 +116,16 @@ export function SignInDialog({
 
         <div className="mt-7 flex min-h-11 justify-center" aria-busy={busy}>
           {GOOGLE_CLIENT_ID ? (
-            <div ref={buttonRef} />
+            <>
+              {!ready && !error && <Skeleton className="h-11 w-[356px] max-w-full !rounded-md" />}
+              {busy && (
+                <p role="status" className="flex items-center gap-2 text-sm text-muted">
+                  <Spinner /> Signing you in…
+                </p>
+              )}
+              {/* Stays mounted: Google owns this element. */}
+              <div ref={buttonRef} className={ready && !busy ? undefined : 'hidden'} />
+            </>
           ) : (
             !TEST_LOGIN && (
               <p className="text-sm text-muted">
@@ -141,16 +153,19 @@ export function SignInDialog({
 /** Dev and e2e builds only. Compiled out unless NEXT_PUBLIC_TEST_LOGIN=1. */
 function TestLogin({ onDone, onError }: { onDone: () => void; onError: (m: string) => void }) {
   const [email, setEmail] = useState('dev@example.com');
+  const [sending, setSending] = useState(false);
   return (
     <form
       className="mt-4 rounded-2xl bg-raised p-3"
       onSubmit={async (e) => {
         e.preventDefault();
+        setSending(true);
         try {
           await signInForTesting(email);
           onDone();
         } catch (err) {
           onError((err as Error).message);
+          setSending(false);
         }
       }}
     >
@@ -166,7 +181,7 @@ function TestLogin({ onDone, onError }: { onDone: () => void; onError: (m: strin
           onChange={(e) => setEmail(e.target.value)}
           className="min-w-0 flex-1 rounded-full bg-surface px-3.5 py-1.5 text-sm"
         />
-        <Button type="submit" variant="ink" size="sm">
+        <Button type="submit" variant="ink" size="sm" loading={sending}>
           Sign in
         </Button>
       </div>

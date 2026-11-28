@@ -1,6 +1,16 @@
 import { formatBytes, formatDuration } from '@cuecast/core';
 import { BRIDGE_DEFAULT_PORT, type Me } from '@cuecast/protocol';
-import { Button, Logo, MarkerIcon, PauseIcon, PlayIcon, ScreenIcon, Switch, cx } from '@cuecast/ui';
+import {
+  Button,
+  Logo,
+  MarkerIcon,
+  PauseIcon,
+  PlayIcon,
+  ScreenIcon,
+  Switch,
+  cx,
+  Skeleton,
+} from '@cuecast/ui';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN } from '../shared/config';
@@ -312,7 +322,21 @@ function Pairing({ state }: { state: ExtState }) {
 
 function Recent() {
   const { loaded, recordings } = useRecordings();
-  if (!loaded) return null;
+  if (!loaded) {
+    return (
+      <div className="mt-4 space-y-3" aria-busy="true" aria-label="Loading recordings">
+        {[0, 1].map((i) => (
+          <div key={i} className="flex items-center gap-3">
+            <Skeleton className="aspect-video w-16 !rounded-lg" />
+            <div className="flex-1">
+              <Skeleton className="h-3 w-32" />
+              <Skeleton className="mt-2 h-2.5 w-20" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
   if (!recordings.length)
     return <p className="text-xs text-muted">No recordings in the extension yet.</p>;
   return (

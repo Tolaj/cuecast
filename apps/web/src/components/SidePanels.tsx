@@ -6,14 +6,15 @@ import {
   requestPersistentStorage,
   type StorageUsage,
 } from '@cuecast/core';
-import { Button, CheckIcon } from '@cuecast/ui';
+import { Button, CheckIcon, Skeleton } from '@cuecast/ui';
 import { useEffect, useState } from 'react';
 import { useLibrary } from '@/lib/library';
 import { toast } from '@/lib/toast';
 
 function useStorage() {
   const { recordings } = useLibrary();
-  const [usage, setUsage] = useState<StorageUsage | null>(null);
+  // undefined while loading, null if the browser can't say.
+  const [usage, setUsage] = useState<StorageUsage | null | undefined>(undefined);
   useEffect(() => {
     void getStorageUsage().then(setUsage);
   }, [recordings]);
@@ -23,6 +24,7 @@ function useStorage() {
 /** Space used, under the library title. */
 export function StorageLine() {
   const [usage] = useStorage();
+  if (usage === undefined) return <Skeleton className="mt-1 h-4 w-56" />;
   if (!usage) return null;
   return (
     <p className="text-sm tabular-nums text-muted">
@@ -37,6 +39,7 @@ export function StorageLine() {
  */
 export function KeepRecordingsButton() {
   const [usage, setUsage] = useStorage();
+  if (usage === undefined) return <Skeleton className="h-10 w-44" />;
   if (!usage) return null;
   if (usage.persisted) {
     return (

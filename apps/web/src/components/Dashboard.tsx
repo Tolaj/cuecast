@@ -1,7 +1,7 @@
 'use client';
 
 import type { Link as ShareLink } from '@cuecast/protocol';
-import { Button, Chip, MoreIcon, Spinner, Switch, cx } from '@cuecast/ui';
+import { Button, Chip, MoreIcon, Skeleton, Switch, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -33,11 +33,7 @@ function DashboardBody() {
   const [signingIn, setSigningIn] = useState(false);
 
   if (session.status === 'loading' || (session.status === 'signed-in' && !sender.loaded)) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted" aria-busy="true">
-        <Spinner /> Loading your links…
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   if (session.status === 'signed-out') {
@@ -165,6 +161,31 @@ function when(iso: string | null): string {
   if (mins >= 0 && mins < 1) return 'Just now';
   if (mins >= 0 && mins < 60) return `${mins} min ago`;
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function DashboardSkeleton() {
+  return (
+    <div aria-busy="true">
+      <span className="sr-only" role="status">
+        Loading your links…
+      </span>
+      <Skeleton className="h-12 w-64" />
+      <Skeleton className="mt-10 h-[104px] w-full !rounded-[24px]" />
+      <div className="mt-4 divide-y divide-line/70 rounded-[24px] bg-surface px-6">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center gap-3 py-4">
+            <Skeleton className="aspect-video w-24 !rounded-xl" />
+            <div className="flex-1">
+              <Skeleton className="h-4 w-48" />
+              <Skeleton className="mt-2 h-3 w-32" />
+            </div>
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-8" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function LinkRow({ link }: { link: ShareLink }) {

@@ -67,7 +67,7 @@ export function RecoveryNotice() {
           variant="ink"
           size="sm"
           className="text-sm"
-          disabled={busy}
+          loading={busy}
           onClick={async () => {
             setBusy(true);
             try {

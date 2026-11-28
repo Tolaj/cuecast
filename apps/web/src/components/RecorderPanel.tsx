@@ -9,6 +9,8 @@ import {
   PauseIcon,
   PlayIcon,
   ScreenIcon,
+  Skeleton,
+  Spinner,
   Switch,
   TabIcon,
   WindowIcon,
@@ -113,7 +115,11 @@ function IdlePanel({ recorder }: { recorder: RecorderApi }) {
               className="grid h-9 w-9 place-items-center rounded-full bg-accent-ink/20"
               aria-hidden="true"
             >
-              <span className="h-3.5 w-3.5 rounded-full bg-accent-ink" />
+              {starting ? (
+                <Spinner className="h-5 w-5" />
+              ) : (
+                <span className="h-3.5 w-3.5 rounded-full bg-accent-ink" />
+              )}
             </span>
             Start recording
           </Button>
@@ -127,7 +133,18 @@ function IdlePanel({ recorder }: { recorder: RecorderApi }) {
 /** The user's own numbers, which say more than a tagline. */
 function OnThisComputer() {
   const { loaded, recordings } = useLibrary();
-  if (!loaded) return <div className="mt-8 h-[52px]" aria-hidden="true" />;
+  if (!loaded) {
+    return (
+      <div className="mt-8 flex gap-8" aria-hidden="true">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i}>
+            <Skeleton className="h-7 w-14" />
+            <Skeleton className="mt-2 h-3 w-16" />
+          </div>
+        ))}
+      </div>
+    );
+  }
   const bytes = recordings.reduce((sum, r) => sum + r.size, 0);
   const minutes = Math.round(recordings.reduce((sum, r) => sum + r.durationMs, 0) / 60_000);
   const stats = [

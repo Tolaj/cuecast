@@ -1,7 +1,7 @@
 'use client';
 
 import { AgentIcon, Logo, SkipLink, Spinner, cx } from '@cuecast/ui';
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useBridge } from '@/lib/bridge-client';
@@ -42,6 +42,7 @@ export function AppHeader() {
                 )}
               >
                 {item.label}
+                <PendingDot />
               </Link>
             );
           })}
@@ -93,6 +94,20 @@ function BridgeChip() {
       {c.busy ? <Spinner className="h-4 w-4" /> : <AgentIcon width={17} height={17} />}
       {c.label}
     </Link>
+  );
+}
+
+/** Pulses under a nav link from the click until its page arrives. Must be rendered inside a Link. */
+function PendingDot() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span
+      role="status"
+      className="absolute -bottom-2 left-0 right-0 h-0.5 animate-pulse rounded-full bg-accent"
+    >
+      <span className="sr-only">Loading page</span>
+    </span>
   );
 }
 

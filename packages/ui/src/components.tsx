@@ -25,6 +25,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
   size?: Size;
   ref?: Ref<HTMLButtonElement>;
+  /** Shows a spinner and blocks clicks while the action runs. */
+  loading?: boolean;
 }
 
 export function Button({
@@ -32,6 +34,9 @@ export function Button({
   size = 'md',
   className,
   type = 'button',
+  loading = false,
+  disabled,
+  children,
   ...rest
 }: ButtonProps) {
   return (
@@ -44,6 +49,24 @@ export function Button({
         className,
       )}
       {...rest}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+    >
+      {loading && <Spinner />}
+      {children}
+    </button>
+  );
+}
+
+/** A grey shape standing in for content that's still loading. Size it with classes. */
+export function Skeleton({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cx(
+        'block animate-pulse rounded-full bg-raised motion-reduce:animate-none',
+        className,
+      )}
     />
   );
 }

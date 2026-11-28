@@ -1,7 +1,7 @@
 'use client';
 
 import { formatBytes, getStorageUsage, type StorageUsage } from '@cuecast/core';
-import { Button, ProgressBar, Spinner, cx } from '@cuecast/ui';
+import { Button, ProgressBar, Skeleton, cx } from '@cuecast/ui';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { deleteAccount, signOut, useSession } from '@/lib/session';
@@ -82,13 +82,18 @@ function AccountSection() {
   const session = useSession();
   const router = useRouter();
   const [signingIn, setSigningIn] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   return (
     <section>
       <h2 className="text-[32px] font-semibold leading-tight">Account</h2>
       {session.status === 'loading' ? (
-        <p className="mt-4 flex items-center gap-2 text-sm text-muted">
-          <Spinner /> Loading…
-        </p>
+        <div className="mt-6 flex items-center gap-4" aria-busy="true" aria-label="Loading account">
+          <Skeleton className="h-12 w-12" />
+          <div className="flex-1">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="mt-2 h-3 w-56" />
+          </div>
+        </div>
       ) : session.status === 'signed-out' ? (
         <div className="mt-3 flex flex-1 flex-col items-start justify-between gap-5">
           <p className="text-sm leading-relaxed text-muted">
@@ -109,7 +114,9 @@ function AccountSection() {
             <p className="truncate text-sm text-muted">{session.user.email} · Google</p>
           </div>
           <Button
+            loading={leaving}
             onClick={async () => {
+              setLeaving(true);
               await signOut();
               router.push('/');
             }}
@@ -124,7 +131,7 @@ function AccountSection() {
 }
 
 function StorageSection() {
-  const [usage, setUsage] = useState<StorageUsage | null>(null);
+  const [usage, setUsage] = useState<StorageUsage | null | undefined>(undefined);
   useEffect(() => void getStorageUsage().then(setUsage), []);
   return (
     <section>
@@ -133,7 +140,12 @@ function StorageSection() {
         Recordings live in this browser only. Ones made in the Chrome extension are stored there.
         Download a recording to move it.
       </p>
-      {usage ? (
+      {usage === undefined ? (
+        <div className="mt-8" aria-busy="true" aria-label="Loading storage">
+          <Skeleton className="h-4 w-56" />
+          <Skeleton className="mt-3 h-2 w-full" />
+        </div>
+      ) : usage ? (
         <>
           <p className="mt-8 text-sm tabular-nums text-muted">
             {formatBytes(usage.usage)} used of {formatBytes(usage.quota)} on this computer
@@ -159,6 +171,14 @@ function DangerSection() {
   const session = useSession();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  if (session.status === 'loading') {
+    return (
+      <section aria-busy="true" aria-label="Loading account">
+        <Skeleton className="h-9 w-64" />
+        <Skeleton className="mt-4 h-4 w-full max-w-md" />
+      </section>
+    );
+  }
   if (session.status !== 'signed-in') {
     return (
       <section>
@@ -182,7 +202,7 @@ function DangerSection() {
       <Button
         variant="danger"
         className="mt-6"
-        disabled={busy}
+        loading={busy}
         onClick={async () => {
           const typed = window.prompt(
             `Type DELETE to permanently delete ${session.user.email} and all its links.`,
