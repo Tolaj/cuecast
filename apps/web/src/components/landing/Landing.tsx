@@ -1,125 +1,118 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { AppShell } from '../AppShell';
-import { Hero, LandingHeader } from '../SiteHeader';
-import { DemoPanel } from './DemoPanel';
-import { Faq } from './Faq';
-import { PeerFlow } from './PeerFlow';
+import { LandingHeader } from '../SiteHeader';
+import { TryIt } from './TryIt';
 
-const TOOLS = [
-  ['status', 'See what is connected'],
-  ['start_recording', 'Begin a recording'],
-  ['add_marker', 'Mark a chapter'],
-  ['pause', 'Pause'],
-  ['resume', 'Carry on'],
-  ['stop_recording', 'Finish and save'],
-  ['list_recordings', 'Browse your library'],
-  ['get_recording', 'Look up one'],
-  ['export_recording', 'Save as a file'],
-  ['take_screenshot', 'Grab a still'],
-  ['create_share_link', 'Get a link'],
-  ['rename_recording', 'Rename'],
-];
-
-const STEPS = [
+const WHY = [
   {
-    title: 'Ask',
-    body: 'Tell your agent what to demo, in one sentence. Or press record yourself.',
+    tag: '01  Chapters',
+    title: 'Cut into steps as it records',
+    body: 'The agent adds a marker whenever it moves on, so viewers jump straight to the part they need.',
   },
   {
-    title: 'It records',
-    body: 'A tab, a window or the whole screen, with a chapter for each step.',
+    tag: '02  Private',
+    title: 'Nothing is uploaded',
+    body: 'Recordings stay in your browser. A link plays straight from your computer to the viewer over WebRTC.',
   },
   {
-    title: 'Send the demo',
-    body: 'Share a link. It streams from your browser to theirs while Cuecast is open.',
+    tag: '03  Viewers',
+    title: 'No account to watch',
+    body: 'They open the link and press play. You can turn the link off whenever you like.',
   },
 ];
 
-const cta = 'inline-flex h-12 items-center gap-2.5 rounded-full px-6 text-[15px] font-semibold';
+const SETUP = 'claude mcp add cuecast -- npx -y cuecast-mcp';
 
 export function Landing() {
+  const [copied, setCopied] = useState(false);
   return (
     <AppShell>
-      <Hero header={<LandingHeader />}>
-        <div id="main" tabIndex={-1} className="pb-6 pt-14 outline-none">
-          <p className="inline-block rounded-full border border-line px-4 py-2 font-mono text-[13px]">
-            The recording tool for AI demos
-          </p>
-          <h1 className="mt-8 text-[clamp(44px,7.4vw,104px)] font-bold leading-[0.98] tracking-[-0.06em]">
-            AI records the demo.
-            <span className="block text-faint">0 bytes uploaded.</span>
-          </h1>
-          <div className="mt-8 flex flex-wrap items-end justify-between gap-8">
-            <p className="max-w-[600px] text-xl leading-relaxed text-ink/85">
-              Ask your agent to demo a feature. It records your screen, marks each step and gets you
-              a link. The video goes straight from your browser to the viewer.
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/settings#agents" className={`${cta} bg-ink text-bg hover:opacity-85`}>
-                Connect your agent
-              </Link>
-              <Link href="/library" className={`${cta} border border-line hover:bg-raised`}>
-                <span className="h-2.5 w-2.5 rounded-full bg-rec" aria-hidden="true" />
-                Record it yourself
-              </Link>
-            </div>
-          </div>
-          <DemoPanel />
-          <PeerFlow />
+      <div className="border-b border-line bg-[radial-gradient(70%_60%_at_50%_0%,transparent,var(--bg)_75%),linear-gradient(rgb(0_0_0/0.05)_1px,transparent_1px),linear-gradient(90deg,rgb(0_0_0/0.05)_1px,transparent_1px)] bg-[size:100%_100%,64px_64px,64px_64px]">
+        <div className="mx-auto max-w-[1248px] px-6">
+          <LandingHeader />
         </div>
-      </Hero>
-
-      <section
-        id="agents"
-        aria-labelledby="agents-title"
-        className="mt-6 border-y border-line bg-raised/40"
-      >
-        <div className="mx-auto grid max-w-[1248px] grid-cols-[minmax(0,1fr)] gap-14 px-6 py-24 lg:grid-cols-[2fr_3fr]">
-          <div className="flex flex-col gap-4">
-            <h2 id="agents-title" className="text-5xl font-bold leading-[1.08] tracking-[-0.045em]">
-              Your agent can hold the camera.
-            </h2>
-            <p className="text-[17px] leading-relaxed text-muted">
-              Cuecast speaks MCP. Ask Claude Code, Claude Desktop or Cursor to record a walkthrough,
-              mark each step and share it.
-            </p>
-            <pre
-              tabIndex={0}
-              className="on-black overflow-x-auto rounded-[10px] bg-bg px-4 py-3.5 font-mono text-[13px]"
+        <section
+          id="try"
+          className="mx-auto flex max-w-[1100px] flex-col items-center gap-[22px] px-6 pb-24 pt-20 text-center"
+        >
+          <div
+            id="main"
+            tabIndex={-1}
+            className="flex flex-col items-center gap-[22px] outline-none"
+          >
+            <Link
+              href="/settings#agents"
+              className="flex h-8 items-center gap-2.5 rounded-full border border-line bg-surface px-3.5 text-[13px] text-muted hover:text-ink"
             >
-              claude mcp add cuecast -- npx -y cuecast-mcp
-            </pre>
+              <span className="font-semibold text-ink">MCP</span>
+              Works with Claude Code, Claude Desktop and Cursor
+            </Link>
+            <h1 className="bg-gradient-to-b from-ink from-35% to-[#6b6b6b] bg-clip-text pb-1 text-[clamp(44px,6.6vw,88px)] font-bold leading-none tracking-[-0.055em] text-transparent">
+              Your agent records
+              <br />
+              the demo.
+            </h1>
+            <p className="max-w-[600px] text-[19px] leading-relaxed text-muted">
+              It records the screen, adds a chapter for every step and hands you a link. The video
+              plays from your computer. Nothing is uploaded.
+            </p>
           </div>
-          <ul className="grid content-start gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2">
-            {TOOLS.map(([name, what]) => (
-              <li key={name} className="bg-surface px-4.5 py-4">
-                <p className="font-mono text-[13px] font-medium">cuecast_{name}</p>
-                <p className="text-[13px] text-faint">{what}</p>
-              </li>
-            ))}
-          </ul>
-        </div>
+          <div className="mt-6 flex w-full justify-center">
+            <TryIt />
+          </div>
+          <p className="text-[13px] text-faint">
+            A replay of a real session. In your browser, Cuecast records your actual screen.
+          </p>
+        </section>
+      </div>
+
+      <section id="why" aria-label="Why Cuecast" className="mx-auto max-w-[1248px] px-6">
+        <ul className="grid border-l border-line md:grid-cols-3">
+          {WHY.map((w) => (
+            <li key={w.tag} className="border-b border-r border-line px-8 pb-14 pt-12">
+              <p className="whitespace-pre font-mono text-[12.5px] text-faint">{w.tag}</p>
+              <h2 className="mb-2.5 mt-3.5 text-[22px] font-semibold tracking-[-0.02em]">
+                {w.title}
+              </h2>
+              <p className="leading-relaxed text-muted">{w.body}</p>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section
-        id="how"
-        aria-label="How it works"
-        className="mx-auto grid max-w-[1248px] gap-12 px-6 pt-24 md:grid-cols-3"
+        aria-labelledby="setup-title"
+        className="mx-auto flex max-w-[1248px] flex-col items-center gap-[22px] px-6 py-28 text-center"
       >
-        {STEPS.map((s, i) => (
-          <div key={s.title} className="border-t-2 border-ink pt-6">
-            <p className="text-[72px] font-bold leading-none tracking-[-0.05em]" aria-hidden="true">
-              {i + 1}
-            </p>
-            <h2 className="mt-5 text-[22px] font-semibold">{s.title}</h2>
-            <p className="mt-2 leading-relaxed text-muted">{s.body}</p>
-          </div>
-        ))}
+        <h2 id="setup-title" className="text-[44px] font-bold tracking-[-0.045em]">
+          One line to set up.
+        </h2>
+        <div className="flex w-full max-w-[620px] items-center gap-3 rounded-xl border border-line bg-raised py-2 pl-[18px] pr-2">
+          <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-left font-mono text-[13.5px]">
+            <span className="text-faint" aria-hidden="true">
+              ${' '}
+            </span>
+            {SETUP}
+          </code>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(SETUP).catch(() => {});
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+            className="h-[34px] rounded-lg bg-ink px-3.5 text-[13px] font-semibold text-bg hover:opacity-85"
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+        <Link href="/library" className="text-sm text-muted hover:text-ink">
+          Or record yourself in the browser →
+        </Link>
       </section>
-
-      <Faq />
     </AppShell>
   );
 }

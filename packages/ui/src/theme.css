@@ -132,6 +132,22 @@
   }
 }
 
+/* A line of the landing page's replay appearing. */
+@keyframes cc-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility cc-step {
+  animation: cc-in 0.35s ease-out both;
+}
+
 /* Dashes travelling along a connection line (used by the peer-to-peer diagram). */
 @keyframes cc-flow {
   from {

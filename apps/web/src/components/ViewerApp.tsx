@@ -217,7 +217,7 @@ export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
               ? "Received directly from the sender's device. It was never uploaded."
               : "This video streams from the sender's computer to your browser. It's never uploaded to a server."}
           </p>
-          <Link href="/#demo" className="font-semibold underline underline-offset-4">
+          <Link href="/#why" className="font-semibold underline underline-offset-4">
             See how it works
           </Link>
         </aside>

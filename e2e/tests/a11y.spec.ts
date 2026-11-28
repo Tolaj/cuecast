@@ -25,7 +25,7 @@ async function audit(page: Page, label: string) {
 
 test('landing, empty library, privacy and terms', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /AI records the demo/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Your agent records/ })).toBeVisible();
   await audit(page, 'landing');
   await page.goto('/library');
   await expect(page.getByRole('heading', { name: 'Record the next demo.' })).toBeVisible();

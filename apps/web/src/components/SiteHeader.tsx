@@ -117,10 +117,9 @@ export function ViewerHeader() {
 }
 
 const LANDING_NAV = [
-  { href: '#demo', label: 'AI demos' },
-  { href: '#agents', label: 'Agents' },
-  { href: '#how', label: 'How it works' },
-  { href: '#faq', label: 'Questions' },
+  { href: '#try', label: 'Try it' },
+  { href: '#why', label: 'Why Cuecast' },
+  { href: 'https://github.com/Tolaj/cuecast', label: 'GitHub' },
 ];
 
 export function LandingHeader() {
@@ -133,9 +132,14 @@ export function LandingHeader() {
           </a>
         ))}
       </nav>
-      <Link href="/library" className={cx(pill, 'ml-auto bg-ink text-bg hover:opacity-85')}>
-        Open Cuecast
-      </Link>
+      <span className="ml-auto flex gap-2.5">
+        <Link href="/library" className={cx(pill, 'border border-line bg-surface hover:bg-raised')}>
+          Library
+        </Link>
+        <Link href="/settings#agents" className={cx(pill, 'bg-ink text-bg hover:opacity-85')}>
+          Connect your agent
+        </Link>
+      </span>
     </HeaderRow>
   );
 }
