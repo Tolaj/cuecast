@@ -25,6 +25,8 @@ export interface SenderSnapshot {
   leader: boolean;
   online: boolean;
   errors: Record<string, string>;
+  /** The last attempt to load links failed (API unreachable). Retried every 10 s. */
+  linksError: boolean;
 }
 
 let snap: SenderSnapshot = {
@@ -34,6 +36,7 @@ let snap: SenderSnapshot = {
   leader: false,
   online: false,
   errors: {},
+  linksError: false,
 };
 const listeners = new Set<() => void>();
 const SERVER: SenderSnapshot = snap;
@@ -122,15 +125,16 @@ async function reconcile(): Promise<void> {
 
 export async function refreshLinks(): Promise<void> {
   if (getSession().status !== 'signed-in') {
-    set({ links: [], loaded: true });
+    set({ links: [], loaded: true, linksError: false });
     await reconcile();
     return;
   }
   try {
     const { links } = await api<{ links: Link[] }>('/links');
-    set({ links, loaded: true });
+    set({ links, loaded: true, linksError: false });
   } catch {
-    set({ loaded: true });
+    // Keep the last good list on screen rather than claiming there are no links.
+    set({ loaded: true, linksError: true });
   }
   await reconcile();
 }

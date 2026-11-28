@@ -85,3 +85,22 @@ test('keyboard: skip link and visible focus', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator('#main')).toBeFocused();
 });
+
+test('404 page is helpful and accessible', async ({ page }) => {
+  const res = await page.goto('/no-such-page');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: "This page doesn't exist" })).toBeVisible();
+  await audit(page, '404');
+});
+
+test('dashboard explains when the API is unreachable instead of showing no links', async ({
+  browser,
+}) => {
+  const page = await openSender(browser);
+  await page.route('**/api/links', (route) => route.fulfill({ status: 502, body: 'Bad gateway' }));
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: "Can't reach Cuecast right now" })).toBeVisible();
+  await expect(page.getByText('No links yet')).toHaveCount(0);
+  await audit(page, 'dashboard api down');
+  await page.context().close();
+});
