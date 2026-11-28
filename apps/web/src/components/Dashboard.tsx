@@ -1,9 +1,10 @@
 'use client';
 
 import type { Link as ShareLink } from '@cuecast/protocol';
-import { Button, Chip, Spinner, Switch, cx } from '@cuecast/ui';
+import { Button, Chip, MoreIcon, Spinner, Switch, cx } from '@cuecast/ui';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { getDeviceId } from '@/lib/device';
 import { useLibrary } from '@/lib/library';
 import { deleteLink, revokeLink, updateLink, useSender } from '@/lib/sender';
@@ -136,6 +137,8 @@ function DashboardBody() {
                 <th className="px-6 pb-3 pt-5 font-medium">Recording</th>
                 <th className="px-3 pb-3 pt-5 font-medium">Status</th>
                 <th className="px-3 pb-3 pt-5 text-right font-medium">Views</th>
+                <th className="px-3 pb-3 pt-5 font-medium">Last viewed</th>
+                <th className="px-3 pb-3 pt-5 font-medium">Expires</th>
                 <th className="px-3 pb-3 pt-5 font-medium">Download</th>
                 <th className="px-3 pb-3 pt-5 font-medium">Keep sharing</th>
                 <th className="px-6 pb-3 pt-5">
@@ -168,6 +171,7 @@ function LinkRow({ link }: { link: ShareLink }) {
   const { recordings } = useLibrary();
   const sender = useSender();
   const [menu, setMenu] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const local =
     link.senderDeviceId === getDeviceId() && recordings.some((r) => r.id === link.localRecordingId);
   const ended = link.status !== 'active';
@@ -222,6 +226,14 @@ function LinkRow({ link }: { link: ShareLink }) {
         )}
       </td>
       <td className="px-3 text-right tabular-nums">{link.viewCount}</td>
+      <td className={cx('px-3', !ended && 'text-muted')}>{when(link.lastViewedAt)}</td>
+      <td className={cx('px-3', !ended && 'text-muted')}>
+        {ended
+          ? '—'
+          : link.expiresAt
+            ? new Date(link.expiresAt).toLocaleDateString([], { month: 'short', day: 'numeric' })
+            : 'Never'}
+      </td>
       <td className="px-3">
         {ended ? (
           <span className="text-faint">—</span>
@@ -265,7 +277,6 @@ function LinkRow({ link }: { link: ShareLink }) {
           <div className="inline-flex gap-1">
             <Button
               size="sm"
-              variant="ink"
               onClick={async () => {
                 await navigator.clipboard.writeText(link.url).catch(() => {});
                 toast('Link copied');
@@ -274,18 +285,19 @@ function LinkRow({ link }: { link: ShareLink }) {
               Copy link
             </Button>
             <Button
-              variant="ghost"
               size="sm"
+              className="w-8 px-0"
               aria-label={`More actions for ${link.title}`}
               aria-haspopup="menu"
               aria-expanded={menu}
+              ref={moreRef}
               onClick={() => setMenu((m) => !m)}
             >
-              <span aria-hidden="true">···</span>
+              <MoreIcon width={20} height={20} />
             </Button>
           </div>
         )}
-        {menu && <RowMenu link={link} onClose={() => setMenu(false)} act={act} />}
+        {menu && <RowMenu link={link} anchor={moreRef} onClose={() => setMenu(false)} act={act} />}
       </td>
     </tr>
   );
@@ -293,32 +305,66 @@ function LinkRow({ link }: { link: ShareLink }) {
 
 function RowMenu({
   link,
+  anchor,
   onClose,
   act,
 }: {
   link: ShareLink;
+  anchor: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   act: (p: Promise<unknown>) => Promise<unknown>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+
+  // Positioned against the viewport, so the table's scroll container can't clip it.
+  useLayoutEffect(() => {
+    const place = () => {
+      const r = anchor.current?.getBoundingClientRect();
+      if (!r) return;
+      const height = ref.current?.offsetHeight ?? 0;
+      const below = r.bottom + 6;
+      const top = below + height > window.innerHeight - 8 ? Math.max(8, r.top - 6 - height) : below;
+      setPos({ top, right: window.innerWidth - r.right });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [anchor]);
+
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
-    const onDoc = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !anchor.current?.contains(t)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        anchor.current?.focus();
+      }
+    };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDoc);
       document.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [onClose, anchor]);
 
-  const item = 'block w-full rounded-xl px-3 py-2 text-left hover:bg-raised focus:bg-raised';
-  return (
+  // Hover and keyboard focus share one highlight, so two items never light up at once.
+  const item =
+    'block w-full rounded-xl px-3 py-2 text-left hover:bg-raised focus:outline-none focus-visible:bg-raised';
+  return createPortal(
     <div
       ref={ref}
       role="menu"
-      className="absolute right-6 top-full z-10 -mt-2 w-52 rounded-2xl bg-surface p-1.5 text-left text-sm shadow-[0_16px_40px_-12px_rgb(40_20_10/0.3)] ring-1 ring-line"
+      style={pos ? { top: pos.top, right: pos.right } : { visibility: 'hidden' }}
+      className="fixed z-40 w-52 rounded-2xl bg-surface p-1.5 text-left text-sm shadow-[0_16px_40px_-12px_rgb(40_20_10/0.3)] ring-1 ring-line"
     >
       <button
         role="menuitem"
@@ -387,6 +433,7 @@ function RowMenu({
       >
         Delete link
       </button>
-    </div>
+    </div>,
+    document.body,
   );
 }
