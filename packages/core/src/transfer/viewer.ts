@@ -1,20 +1,15 @@
-import {
-  parseServerMessage,
-  type ClientMessage,
-  type JoinRefusal,
-  type ServerMessage,
-  type TransferMeta,
-} from '@cuecast/protocol';
-import { createPeer, type Peer } from './peer';
+import { MAX_WAIT_SECONDS, type JoinRefusal, type Sdp, type TransferMeta } from '@cuecast/protocol';
+import { localDescription } from './peer';
 import { FileReceiver, type ReceivedFile } from './receiver';
+import type { ViewerSignaling } from './signaling';
 
 export type ViewerState =
   | { kind: 'connecting' }
-  /** The sender isn't online. We retry automatically. */
-  | { kind: 'offline'; retryInMs: number }
+  /** The sender's browser isn't open. We keep waiting; `retryInMs` is null once we give up. */
+  | { kind: 'offline'; retryInMs: number | null }
   /** The sender went away mid-transfer. We retry automatically. */
   | { kind: 'sender-left'; retryInMs: number }
-  | { kind: 'refused'; reason: Exclude<JoinRefusal, 'offline'>; retryInMs: number | null }
+  | { kind: 'refused'; reason: JoinRefusal; retryInMs: number | null }
   | { kind: 'negotiating' }
   | { kind: 'receiving'; meta: TransferMeta; received: number }
   | { kind: 'ready'; file: ReceivedFile }
@@ -22,12 +17,17 @@ export type ViewerState =
   | { kind: 'failed' };
 
 export interface ViewerOptions {
-  wsUrl: string;
+  signaling: ViewerSignaling;
   slug: string;
   getRtcConfig: () => Promise<RTCConfiguration>;
   onState: (state: ViewerState) => void;
+  /** Delay before reconnecting after the sender drops. Doubles up to a minute. */
   retryMs?: number;
-  WebSocketImpl?: typeof WebSocket;
+  /** Show "offline" if no offer arrives within this long. */
+  offlineAfterMs?: number;
+  /** Stop waiting for an offline sender after this long. */
+  giveUpAfterMs?: number;
+  PeerConnection?: typeof RTCPeerConnection;
   /** Progressive playback hooks. `resumed` means chunks continue a file we already started. */
   onMeta?: (meta: TransferMeta, resumed: boolean) => void;
   onChunk?: (chunk: ArrayBuffer) => void;
@@ -35,19 +35,21 @@ export interface ViewerOptions {
 
 /** Joins a link, waits for the sender if needed, and receives the file. */
 export class ViewerClient {
-  private ws: WebSocket | null = null;
-  private peer: Peer | null = null;
+  private pc: RTCPeerConnection | null = null;
+  private session: { id: string; key: string } | null = null;
   private receiver: FileReceiver;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private meta: TransferMeta | null = null;
   private lastProgressAt = 0;
   private generation = 0;
+  private failures = 0;
 
   constructor(private readonly opts: ViewerOptions) {
     this.receiver = new FileReceiver({
       onMeta: (meta, resumed) => {
         this.meta = meta;
+        this.failures = 0;
         this.opts.onMeta?.(meta, resumed);
         this.opts.onState({ kind: 'receiving', meta, received: this.receiver.bytesReceived });
       },
@@ -73,10 +75,6 @@ export class ViewerClient {
     return this.receiver.resumedFrom;
   }
 
-  private get retryMs(): number {
-    return this.opts.retryMs ?? 5000;
-  }
-
   start(): void {
     this.stopped = false;
     void this.connect();
@@ -85,7 +83,12 @@ export class ViewerClient {
   stop(): void {
     this.stopped = true;
     this.generation++;
+    this.clearRetry();
     this.teardown();
+  }
+
+  private live(gen: number): boolean {
+    return !this.stopped && gen === this.generation;
   }
 
   private async connect(): Promise<void> {
@@ -94,88 +97,118 @@ export class ViewerClient {
     this.teardown();
     // Keep what we've received: the sender resumes from there if it's the same file.
     this.opts.onState({ kind: 'connecting' });
-
     const gen = ++this.generation;
-    const config = await this.opts.getRtcConfig();
-    // stop() or a newer connect() may have run while we waited; joining now would add a ghost viewer.
-    if (this.stopped || gen !== this.generation) return;
-    const WS = this.opts.WebSocketImpl ?? WebSocket;
-    const ws = new WS(this.opts.wsUrl);
-    this.ws = ws;
+    const { signaling } = this.opts;
 
-    ws.onopen = () => this.send({ type: 'join', slug: this.opts.slug });
-    ws.onmessage = (ev) => {
-      const parsed = parseServerMessage(String(ev.data));
-      if (parsed.ok) void this.onMessage(parsed.value, config);
-    };
-    ws.onclose = () => {
-      if (this.ws !== ws || this.stopped || this.receiver.isFinished) return;
-      // Lost the signaling server itself. Treat it like the sender going away.
-      if (!this.peer || this.peer.pc.connectionState !== 'connected') this.retry('sender-left');
-    };
-  }
+    try {
+      const config = await this.opts.getRtcConfig();
+      // stop() or a newer connect() may have run while we waited; joining now would add a ghost viewer.
+      if (!this.live(gen)) return;
+      const joined = await signaling.join(this.opts.slug);
+      if (!this.live(gen)) return;
+      if (!joined.ok) return this.refused(joined.reason);
+      this.session = { id: joined.sessionId, key: joined.key };
 
-  private async onMessage(msg: ServerMessage, config: RTCConfiguration): Promise<void> {
-    switch (msg.type) {
-      case 'refused':
-        if (msg.reason === 'offline') this.retry('offline');
-        else {
-          // A full link frees up as viewers finish, so it's worth retrying. The rest are final.
-          const retryInMs = msg.reason === 'full' ? this.retryMs * 2 : null;
-          this.opts.onState({ kind: 'refused', reason: msg.reason, retryInMs });
-          this.teardown();
-          if (retryInMs) this.retryTimer = setTimeout(() => void this.connect(), retryInMs);
-        }
-        break;
-      case 'joined': {
-        this.opts.onState({ kind: 'negotiating' });
-        const peer = createPeer(config, (data) => this.send({ type: 'signal', data }));
-        this.peer = peer;
-        peer.pc.ondatachannel = (e) => {
-          const dc = e.channel;
-          dc.binaryType = 'arraybuffer';
-          dc.onmessage = (m) => this.receiver.handle(m.data as string | ArrayBuffer);
-          // The viewer speaks first: how many bytes it already has (0 for a fresh download).
-          const ask = () => dc.send(JSON.stringify(this.receiver.resumeRequest()));
-          if (dc.readyState === 'open') ask();
-          else dc.onopen = ask;
-        };
-        peer.pc.onconnectionstatechange = () => {
-          if (peer.pc.connectionState === 'failed' && !this.receiver.isFinished) {
-            this.teardown();
-            this.opts.onState({ kind: 'failed' });
-          }
-        };
-        break;
-      }
-      case 'signal':
-        await this.peer?.handle(msg.data).catch(() => {});
-        break;
-      case 'host-left':
-        if (!this.receiver.isFinished) this.retry('sender-left');
-        break;
-      case 'revoked':
-        // The owner revoked the link mid-transfer. Final: don't retry.
-        if (!this.receiver.isFinished) {
-          this.teardown();
-          this.stopped = true;
-          this.opts.onState({ kind: 'refused', reason: 'revoked', retryInMs: null });
-        }
-        break;
-      default:
-        break;
+      const offer = await this.waitForOffer(gen, joined.senderOnline);
+      if (!offer || !this.live(gen)) return;
+      await this.answer(gen, offer, config);
+    } catch {
+      if (this.live(gen)) this.retry('sender-left');
     }
   }
 
-  private retry(kind: 'offline' | 'sender-left'): void {
-    this.teardown();
-    this.opts.onState({ kind, retryInMs: this.retryMs });
-    this.clearRetry();
-    this.retryTimer = setTimeout(() => void this.connect(), this.retryMs);
+  /** Long-polls for the sender's offer. Returns null after handling a refusal, retry or timeout. */
+  private async waitForOffer(gen: number, senderOnline: boolean): Promise<Sdp | null> {
+    const { signaling } = this.opts;
+    const session = this.session!;
+    const started = Date.now();
+    const offlineAfter = this.opts.offlineAfterMs ?? (senderOnline ? 12_000 : 0);
+    const giveUpAfter = this.opts.giveUpAfterMs ?? 10 * 60_000;
+    let shownOffline = false;
+    for (;;) {
+      if (!shownOffline && Date.now() - started >= offlineAfter) {
+        shownOffline = true;
+        this.opts.onState({ kind: 'offline', retryInMs: MAX_WAIT_SECONDS * 1000 });
+      }
+      const wait = shownOffline ? MAX_WAIT_SECONDS : Math.max(1, Math.ceil(offlineAfter / 1000));
+      const res = await signaling.waitOffer(session.id, session.key, wait);
+      if (!this.live(gen)) return null;
+      if (!res) {
+        // The session vanished (the owner deleted their account). Joining again says why.
+        this.retry('sender-left');
+        return null;
+      }
+      if (res.state === 'offered' && res.offer) return res.offer;
+      if (res.state === 'closed') {
+        if (res.reason) this.refused(res.reason);
+        else this.retry('sender-left');
+        return null;
+      }
+      if (Date.now() - started > giveUpAfter) {
+        signaling.leave(session.id, session.key);
+        this.session = null;
+        this.opts.onState({ kind: 'offline', retryInMs: null });
+        return null;
+      }
+    }
   }
 
-  private send(msg: ClientMessage): void {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg));
+  private async answer(gen: number, offer: Sdp, config: RTCConfiguration): Promise<void> {
+    this.opts.onState({ kind: 'negotiating' });
+    const PC = this.opts.PeerConnection ?? RTCPeerConnection;
+    const pc = new PC(config);
+    this.pc = pc;
+    pc.ondatachannel = (e) => {
+      const dc = e.channel;
+      dc.binaryType = 'arraybuffer';
+      dc.onmessage = (m) => this.receiver.handle(m.data as string | ArrayBuffer);
+      // The viewer speaks first: how many bytes it already has (0 for a fresh download).
+      const ask = () => dc.send(JSON.stringify(this.receiver.resumeRequest()));
+      if (dc.readyState === 'open') ask();
+      else dc.onopen = ask;
+      dc.onclose = () => {
+        if (this.pc === pc && !this.receiver.isFinished && !this.stopped) this.retry('sender-left');
+      };
+    };
+    pc.onconnectionstatechange = () => {
+      if (this.pc !== pc || this.receiver.isFinished) return;
+      if (pc.connectionState === 'failed') {
+        // Never connected: a firewall in the way. Connected before: the sender went away.
+        if (this.meta) this.retry('sender-left');
+        else {
+          this.teardown();
+          this.opts.onState({ kind: 'failed' });
+        }
+      }
+    };
+    await pc.setRemoteDescription(offer);
+    const answer = await localDescription(pc, 'answer');
+    if (!this.live(gen) || !this.session) return;
+    await this.opts.signaling.answer(this.session.id, this.session.key, answer);
+  }
+
+  private refused(reason: JoinRefusal): void {
+    this.teardown();
+    // A full link frees up as viewers finish, so it's worth retrying. The rest are final.
+    const retryInMs = reason === 'full' ? this.backoff() : null;
+    this.opts.onState({ kind: 'refused', reason, retryInMs });
+    if (retryInMs) this.retryTimer = setTimeout(() => void this.connect(), retryInMs);
+    else this.stopped = true;
+  }
+
+  /** Each retry wakes the sender with a push, so back off instead of hammering. */
+  private backoff(): number {
+    const ms = Math.min((this.opts.retryMs ?? 5000) * 2 ** this.failures, 60_000);
+    this.failures++;
+    return ms;
+  }
+
+  private retry(kind: 'sender-left'): void {
+    this.teardown();
+    const retryInMs = this.backoff();
+    this.opts.onState({ kind, retryInMs });
+    this.clearRetry();
+    this.retryTimer = setTimeout(() => void this.connect(), retryInMs);
   }
 
   private clearRetry(): void {
@@ -184,14 +217,12 @@ export class ViewerClient {
   }
 
   private teardown(): void {
-    this.peer?.pc.close();
-    this.peer = null;
-    const ws = this.ws;
-    this.ws = null;
-    if (ws) {
-      ws.onmessage = null;
-      ws.onclose = null;
-      ws.close();
+    const pc = this.pc;
+    this.pc = null;
+    pc?.close();
+    if (this.session && !this.receiver.isFinished) {
+      this.opts.signaling.leave(this.session.id, this.session.key);
     }
+    this.session = null;
   }
 }

@@ -1,15 +1,16 @@
 import {
   DATA_CHANNEL_LABEL,
-  parseServerMessage,
-  type ClientMessage,
-  type HostRefusal,
-  type ServerMessage,
+  MAX_WAIT_SECONDS,
   transferRequestSchema,
+  type HostRefusal,
+  type InboxSession,
+  type PushSubscriptionJson,
   type TransferMeta,
   type TransferRequest,
 } from '@cuecast/protocol';
-import { createPeer, type Peer } from './peer';
+import { localDescription } from './peer';
 import { sendFile } from './sender';
+import { SignalingError, type SenderSignaling } from './signaling';
 
 export interface ShareableFile {
   blob: Blob;
@@ -18,47 +19,50 @@ export interface ShareableFile {
 
 export interface ShareStatus {
   slug: string;
-  /** The server confirmed this connection hosts the link. */
+  /** The server knows this device is serving the link. */
   hosted: boolean;
   /** Viewers currently receiving the file. */
   sending: number;
-  /** Completed transfers since this tab started hosting the link. */
+  /** Completed transfers since this tab started serving the link. */
   delivered: number;
 }
 
 export type LinkError = HostRefusal | 'taken-over';
 
+/** How the server reaches us when a viewer arrives. */
+export type WakeMode = 'push' | 'poll';
+
 export interface ShareHostOptions {
-  wsUrl: string;
+  signaling: SenderSignaling;
+  deviceId: string;
   getRtcConfig: () => Promise<RTCConfiguration>;
   /**
-   * For clients without cookies (the extension): returns a bearer token sent as an `auth` message.
-   * Web clients omit it and are authenticated by the access cookie on the upgrade.
+   * Returns a push subscription for the server's VAPID key, or null if push isn't available
+   * (blocked notifications, no service worker). With one, this device makes no requests while
+   * nobody is watching: the server pushes, and the app calls `wake()`. Without, it long-polls.
    */
-  getAuthToken?: () => Promise<string | null>;
-  /** Called when the server says we're not signed in. Return true after refreshing the session to reconnect. */
+  subscribePush?: (vapidKey: string) => Promise<PushSubscriptionJson | null>;
+  /** The session expired. Return true after refreshing it so the request is retried. */
   onUnauthenticated?: () => Promise<boolean>;
   onStatus?: (status: ShareStatus) => void;
   onConnectionChange?: (online: boolean) => void;
-  /** The link can't be hosted from here any more (revoked, expired, another tab took over...). */
+  onModeChange?: (mode: WakeMode) => void;
+  /** The link can't be served from here any more (revoked, expired, deleted...). */
   onLinkError?: (slug: string, error: LinkError) => void;
-  WebSocketImpl?: typeof WebSocket;
+  PeerConnection?: typeof RTCPeerConnection;
 }
 
 interface Entry {
   slug: string;
   load: () => Promise<ShareableFile | null>;
-  hosted: boolean;
   sending: number;
   delivered: number;
 }
 
-interface ViewerPeer extends Peer {
-  slug: string;
-}
-
-const MAX_BACKOFF_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 5000;
+/** How long the sender waits for a viewer's answer before giving the session up. */
+const ANSWER_ROUNDS = 2;
+const MAX_BACKOFF_MS = 30_000;
 
 /** Waits for the viewer's `request`. Older or silent viewers get a fresh transfer from byte 0. */
 function waitForRequest(dc: RTCDataChannel): Promise<TransferRequest> {
@@ -83,43 +87,47 @@ function waitForRequest(dc: RTCDataChannel): Promise<TransferRequest> {
   });
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 /**
- * Keeps one WebSocket to the signaling server and serves any number of links over it.
- * Each viewer gets its own RTCPeerConnection and receives the file over a DataChannel.
+ * Serves any number of links from this device. The server tells us about viewers either with a
+ * Web Push (then `wake()` runs) or through a long-polled inbox; each viewer gets its own
+ * RTCPeerConnection and receives the file over a DataChannel. Video never touches the server.
  */
 export class ShareHost {
-  private ws: WebSocket | null = null;
-  private entries = new Map<string, Entry>(); // slug -> entry
-  private peers = new Map<string, ViewerPeer>(); // viewerId -> peer
-  private stopped = false;
-  private backoff = 1000;
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private entries = new Map<string, Entry>();
+  private peers = new Map<string, { pc: RTCPeerConnection; slug: string }>();
+  private seen = new Set<string>();
+  private running = false;
+  private online = false;
+  private mode: WakeMode = 'poll';
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private loop: Promise<void> | null = null;
+  private generation = 0;
 
   constructor(private readonly opts: ShareHostOptions) {}
-
-  get online(): boolean {
-    return this.ws?.readyState === 1;
-  }
 
   get slugs(): string[] {
     return [...this.entries.keys()];
   }
 
+  get wakeMode(): WakeMode {
+    return this.mode;
+  }
+
   /** Starts serving a link. `load` is called for each viewer so renames and deletions take effect. */
   share(slug: string, load: Entry['load']): void {
     if (this.entries.has(slug)) return;
-    this.entries.set(slug, { slug, load, hosted: false, sending: 0, delivered: 0 });
-    this.stopped = false;
-    if (this.online) this.send({ type: 'host', slugs: [slug] });
-    else this.connect();
+    this.entries.set(slug, { slug, load, sending: 0, delivered: 0 });
+    if (this.running) {
+      this.emit(this.entries.get(slug)!);
+      void this.wake();
+    } else void this.start();
   }
 
   unshare(slug: string): void {
-    const entry = this.entries.get(slug);
-    if (!entry) return;
-    this.entries.delete(slug);
+    if (!this.entries.delete(slug)) return;
     for (const [id, p] of this.peers) if (p.slug === slug) this.closePeer(id);
-    if (entry.hosted) this.send({ type: 'unhost', slugs: [slug] });
     if (this.entries.size === 0) this.stop();
   }
 
@@ -128,129 +136,148 @@ export class ShareHost {
     return e ? this.toStatus(e) : null;
   }
 
+  /** Stops serving everything and tells the server this device is gone. */
   stop(): void {
-    this.stopped = true;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    const wasRunning = this.running;
+    this.running = false;
+    this.generation++;
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
     for (const id of [...this.peers.keys()]) this.closePeer(id);
-    const ws = this.ws;
-    this.ws = null;
-    ws?.close();
     this.entries.clear();
+    if (wasRunning) {
+      void this.opts.signaling
+        .presence({ deviceId: this.opts.deviceId, online: false })
+        .catch(() => {});
+    }
+    this.setOnline(false);
   }
 
-  // ---------- Connection ----------
-
-  private connect(): void {
-    if (this.ws && this.ws.readyState <= 1) return;
-    const WS = this.opts.WebSocketImpl ?? WebSocket;
-    const ws = new WS(this.opts.wsUrl);
-    this.ws = ws;
-
-    ws.onopen = async () => {
-      this.backoff = 1000;
-      const token = await this.opts.getAuthToken?.();
-      if (token) this.send({ type: 'auth', token });
-      this.opts.onConnectionChange?.(true);
-      const slugs = [...this.entries.keys()];
-      if (slugs.length) this.send({ type: 'host', slugs });
-    };
-    ws.onmessage = (ev) => {
-      const parsed = parseServerMessage(String(ev.data));
-      if (parsed.ok) void this.onMessage(parsed.value);
-    };
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      for (const id of [...this.peers.keys()]) this.closePeer(id);
-      for (const e of this.entries.values()) {
-        e.hosted = false;
-        this.emit(e);
-      }
-      this.opts.onConnectionChange?.(false);
-      this.scheduleReconnect();
-    };
-  }
-
-  private scheduleReconnect(delay = this.backoff): void {
-    if (this.stopped || this.entries.size === 0) return;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = setTimeout(() => this.connect(), delay);
-    this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
-  }
-
-  private send(msg: ClientMessage): void {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg));
-  }
-
-  /** Drops a link the server won't let us host and tells the app why. */
-  private fail(slug: string, error: LinkError): void {
-    if (!this.entries.has(slug)) return;
-    for (const [id, p] of this.peers) if (p.slug === slug) this.closePeer(id);
-    this.entries.delete(slug);
-    this.opts.onLinkError?.(slug, error);
-  }
-
-  // ---------- Messages ----------
-
-  private async onMessage(msg: ServerMessage): Promise<void> {
-    switch (msg.type) {
-      case 'hosted':
-        for (const slug of msg.slugs) {
-          const e = this.entries.get(slug);
-          if (e) {
-            e.hosted = true;
-            this.emit(e);
-          }
-        }
-        for (const { slug, reason } of msg.rejected) this.fail(slug, reason);
-        break;
-      case 'unhosted':
-        // Server-initiated (the owner revoked, expired or deleted the link elsewhere).
-        for (const slug of msg.slugs)
-          if (this.entries.get(slug)?.hosted) this.fail(slug, 'revoked');
-        break;
-      case 'taken-over':
-        this.fail(msg.slug, 'taken-over');
-        break;
-      case 'error':
-        if (msg.code === 'unauthenticated') {
-          // Access token expired: refresh, then reconnect so the new cookie or token is used.
-          const ok = (await this.opts.onUnauthenticated?.()) ?? false;
-          const ws = this.ws;
-          this.ws = null;
-          ws?.close();
-          if (ok) this.scheduleReconnect(0);
-        }
-        break;
-      case 'viewer-joined':
-        await this.connectViewer(msg.slug, msg.viewerId);
-        break;
-      case 'viewer-left':
-        this.closePeer(msg.viewerId);
-        break;
-      case 'signal':
-        await this.peers
-          .get(msg.from)
-          ?.handle(msg.data)
-          .catch(() => {});
-        break;
-      default:
-        break;
+  /** A push said a viewer is waiting (or the app woke up): check the inbox right away. */
+  async wake(): Promise<void> {
+    if (!this.running || !this.entries.size) return;
+    try {
+      const sessions = await this.call(() =>
+        this.opts.signaling.inbox(this.opts.deviceId, this.slugs, 0),
+      );
+      this.handle(sessions);
+    } catch {
+      // The next push or heartbeat tries again.
     }
   }
 
-  private async connectViewer(slug: string, viewerId: string): Promise<void> {
+  // ---------- Presence and wake-ups ----------
+
+  private async start(): Promise<void> {
+    this.running = true;
+    const gen = ++this.generation;
+    const { signaling, deviceId } = this.opts;
+    let backoff = 1000;
+    for (;;) {
+      if (gen !== this.generation) return;
+      try {
+        const res = await this.call(() => signaling.presence({ deviceId, online: true }));
+        let push: PushSubscriptionJson | null = null;
+        if (res.pushKey && this.opts.subscribePush) {
+          push = await this.opts.subscribePush(res.pushKey).catch(() => null);
+        }
+        // Tell the server where to push, or forget an old subscription we no longer have.
+        await this.call(() => signaling.presence({ deviceId, online: true, push }));
+        if (gen !== this.generation) return;
+        this.setMode(push ? 'push' : 'poll');
+        this.setOnline(true);
+        this.heartbeat = setInterval(() => {
+          void this.call(() => signaling.presence({ deviceId, online: true }))
+            .then(() => this.setOnline(true))
+            .catch(() => this.setOnline(false));
+          // Pushes can be lost; this catches any viewer one missed.
+          if (this.mode === 'push') void this.wake();
+        }, res.heartbeatSeconds * 1000);
+        break;
+      } catch {
+        this.setOnline(false);
+        await sleep(backoff);
+        backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+      }
+    }
+    // Viewers who arrived while we were away are already waiting.
+    await this.wake();
+    if (this.mode === 'poll') this.loop ??= this.pollLoop(gen).finally(() => (this.loop = null));
+  }
+
+  /** Fallback without push: one long-poll at a time, each waiting up to 25 s on the server. */
+  private async pollLoop(gen: number): Promise<void> {
+    let backoff = 1000;
+    while (gen === this.generation && this.running && this.entries.size) {
+      try {
+        const sessions = await this.call(() =>
+          this.opts.signaling.inbox(this.opts.deviceId, this.slugs, MAX_WAIT_SECONDS),
+        );
+        this.setOnline(true);
+        backoff = 1000;
+        this.handle(sessions);
+      } catch {
+        this.setOnline(false);
+        await sleep(backoff);
+        backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+      }
+    }
+  }
+
+  /** Runs a request, refreshing the session once if it expired. */
+  private async call<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof SignalingError && err.status === 401 && this.opts.onUnauthenticated) {
+        if (await this.opts.onUnauthenticated()) return fn();
+      }
+      throw err;
+    }
+  }
+
+  private setOnline(online: boolean): void {
+    if (online === this.online) return;
+    this.online = online;
+    this.opts.onConnectionChange?.(online);
+    for (const e of this.entries.values()) this.emit(e);
+  }
+
+  private setMode(mode: WakeMode): void {
+    this.mode = mode;
+    this.opts.onModeChange?.(mode);
+  }
+
+  // ---------- Viewers ----------
+
+  private handle(sessions: InboxSession[]): void {
+    for (const s of sessions) {
+      // An inbox check can return a session we're already connecting.
+      if (this.seen.has(s.id)) continue;
+      this.seen.add(s.id);
+      void this.connectViewer(s).catch(() => this.closePeer(s.id, true));
+    }
+  }
+
+  /** Drops a link the server won't let us serve and tells the app why. */
+  private fail(slug: string, error: LinkError): void {
+    if (!this.entries.has(slug)) return;
+    this.unshare(slug);
+    this.opts.onLinkError?.(slug, error);
+  }
+
+  private async connectViewer({ id, slug }: InboxSession): Promise<void> {
     const entry = this.entries.get(slug);
     if (!entry) return;
+    const { signaling } = this.opts;
     // Ask every time: the provider caches, and TURN credentials expire.
-    const peer = createPeer(await this.opts.getRtcConfig(), (data) =>
-      this.send({ type: 'signal', to: viewerId, data }),
-    );
-    const viewerPeer: ViewerPeer = Object.assign(peer, { slug });
-    this.peers.set(viewerId, viewerPeer);
+    const PC = this.opts.PeerConnection ?? RTCPeerConnection;
+    const pc = new PC(await this.opts.getRtcConfig());
+    this.peers.set(id, { pc, slug });
 
-    const dc = peer.pc.createDataChannel(DATA_CHANNEL_LABEL, { ordered: true });
+    const dc = pc.createDataChannel(DATA_CHANNEL_LABEL, { ordered: true });
     dc.binaryType = 'arraybuffer';
+    let finished = false;
     dc.onopen = async () => {
       // The viewer speaks first, saying how much it already has.
       const request = await waitForRequest(dc);
@@ -268,8 +295,9 @@ export class ShareHost {
       try {
         await sendFile(dc, file.blob, file.meta, { offset });
         entry.delivered++;
+        finished = true;
         // One view per completed delivery, however many reconnects it took.
-        this.send({ type: 'delivered', slug, viewerId, bytes: file.blob.size });
+        await this.call(() => signaling.delivered(id, file.blob.size)).catch(() => {});
       } catch {
         // The viewer left or the connection dropped. It resumes from where it stopped next time.
       } finally {
@@ -277,29 +305,37 @@ export class ShareHost {
         this.emit(entry);
       }
     };
-    peer.pc.onconnectionstatechange = () => {
-      if (['failed', 'closed'].includes(peer.pc.connectionState)) this.closePeer(viewerId);
+    pc.onconnectionstatechange = () => {
+      if (['failed', 'closed'].includes(pc.connectionState)) this.closePeer(id, !finished);
     };
 
-    await peer.pc.setLocalDescription(await peer.pc.createOffer());
-    const local = peer.pc.localDescription;
-    if (local)
-      this.send({
-        type: 'signal',
-        to: viewerId,
-        data: { sdp: { type: local.type, sdp: local.sdp } },
-      });
+    const offer = await localDescription(pc, 'offer');
+    const result = await this.call(() => signaling.offer(id, offer));
+    if (result === 'gone') return this.closePeer(id);
+    if (result !== 'ok') return this.fail(slug, result);
+
+    for (let round = 0; round < ANSWER_ROUNDS; round++) {
+      if (!this.peers.has(id)) return;
+      const res = await this.call(() => signaling.waitAnswer(id, MAX_WAIT_SECONDS));
+      if (res.state === 'answered' && res.answer) {
+        await pc.setRemoteDescription(res.answer);
+        return;
+      }
+      if (res.state === 'closed') return this.closePeer(id);
+    }
+    this.closePeer(id, true);
   }
 
-  private closePeer(viewerId: string): void {
-    const p = this.peers.get(viewerId);
+  private closePeer(id: string, tellServer = false): void {
+    const p = this.peers.get(id);
     if (!p) return;
-    this.peers.delete(viewerId);
+    this.peers.delete(id);
     p.pc.close();
+    if (tellServer) void this.opts.signaling.close(id);
   }
 
   private toStatus(e: Entry): ShareStatus {
-    return { slug: e.slug, hosted: e.hosted, sending: e.sending, delivered: e.delivered };
+    return { slug: e.slug, hosted: this.online, sending: e.sending, delivered: e.delivered };
   }
 
   private emit(e: Entry): void {

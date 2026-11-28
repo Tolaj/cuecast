@@ -1,62 +1,42 @@
-import type { SignalData } from '@cuecast/protocol';
 import { describe, expect, it } from 'vitest';
-import { createPeer } from './peer';
+import { iceGatheringComplete, localDescription } from './peer';
 
-class FakePC {
-  static last: FakePC;
-  remoteDescription: RTCSessionDescriptionInit | null = null;
+class FakePC extends EventTarget {
+  iceGatheringState: RTCIceGatheringState = 'new';
   localDescription: { type: RTCSdpType; sdp: string } | null = null;
-  added: RTCIceCandidateInit[] = [];
-  onicecandidate: ((e: { candidate: { toJSON(): RTCIceCandidateInit } | null }) => void) | null =
-    null;
-
-  constructor() {
-    FakePC.last = this;
-  }
-  async setRemoteDescription(d: RTCSessionDescriptionInit) {
-    this.remoteDescription = d;
-  }
-  async addIceCandidate(c: RTCIceCandidateInit) {
-    if (!this.remoteDescription) throw new Error('no remote description');
-    this.added.push(c);
+  async createOffer() {
+    return { type: 'offer' as const, sdp: 'offer-sdp' };
   }
   async createAnswer() {
     return { type: 'answer' as const, sdp: 'answer-sdp' };
   }
   async setLocalDescription(d: { type: RTCSdpType; sdp: string }) {
+    this.iceGatheringState = 'gathering';
     this.localDescription = d;
+    // Candidates come in, then gathering finishes and the description includes them.
+    setTimeout(() => {
+      this.localDescription = { type: d.type, sdp: `${d.sdp}+candidates` };
+      this.iceGatheringState = 'complete';
+      this.dispatchEvent(new Event('icegatheringstatechange'));
+    }, 10);
   }
 }
+const pc = (p: FakePC) => p as unknown as RTCPeerConnection;
 
-const PC = FakePC as unknown as typeof RTCPeerConnection;
-
-describe('createPeer', () => {
-  it('queues ICE candidates until the remote description is set', async () => {
-    const sent: SignalData[] = [];
-    const peer = createPeer({}, (d) => sent.push(d), PC);
-    const cand = { candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0 };
-
-    await peer.handle({ candidate: cand });
-    await peer.handle({ candidate: { ...cand, candidate: 'candidate:2' } });
-    expect(FakePC.last.added).toHaveLength(0);
-
-    await peer.handle({ sdp: { type: 'offer', sdp: 'offer-sdp' } });
-    expect(FakePC.last.added.map((c) => c.candidate)).toEqual(['candidate:1', 'candidate:2']);
-    expect(sent).toEqual([{ sdp: { type: 'answer', sdp: 'answer-sdp' } }]);
+describe('ICE gathering', () => {
+  it('sends the description only once candidates are in it', async () => {
+    expect(await localDescription(pc(new FakePC()), 'offer')).toEqual({
+      type: 'offer',
+      sdp: 'offer-sdp+candidates',
+    });
+    expect((await localDescription(pc(new FakePC()), 'answer')).type).toBe('answer');
   });
 
-  it('adds candidates directly once connected', async () => {
-    const peer = createPeer({}, () => {}, PC);
-    await peer.handle({ sdp: { type: 'answer', sdp: 'x' } });
-    await peer.handle({ candidate: { candidate: 'candidate:3' } });
-    expect(FakePC.last.added).toHaveLength(1);
-  });
-
-  it('forwards local ICE candidates', () => {
-    const sent: SignalData[] = [];
-    createPeer({}, (d) => sent.push(d), PC);
-    FakePC.last.onicecandidate?.({ candidate: { toJSON: () => ({ candidate: 'c' }) } });
-    FakePC.last.onicecandidate?.({ candidate: null });
-    expect(sent).toEqual([{ candidate: { candidate: 'c' } }]);
+  it('gives up waiting after the timeout', async () => {
+    const stuck = new FakePC();
+    stuck.iceGatheringState = 'gathering';
+    const started = Date.now();
+    await iceGatheringComplete(pc(stuck), 30);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(25);
   });
 });
