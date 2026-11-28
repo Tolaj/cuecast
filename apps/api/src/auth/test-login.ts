@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { parse, type Ctx } from '../http';
+import { limit, parse, type Ctx } from '../http';
 import { completeLogin } from './routes';
 
 /**
@@ -14,7 +14,7 @@ const testLoginSchema = z.object({
 });
 
 export function testLoginRoutes(app: FastifyInstance, ctx: Ctx): void {
-  app.post('/auth/test-login', async (req, reply) => {
+  app.post('/auth/test-login', limit(ctx.env.RATE_LIMIT_AUTH_PER_MINUTE), async (req, reply) => {
     const { email, name } = parse(testLoginSchema, req.body);
     return completeLogin(ctx, req, reply, { sub: `test:${email}`, email, name, picture: null });
   });

@@ -36,6 +36,9 @@ beforeAll(async () => {
     JWT_SECRET: 'x'.repeat(40),
     JOIN_RATE_PER_MINUTE: '1000',
     AUTH_TEST_LOGIN: '1',
+    // This suite signs in dozens of times; the limits get their own test below.
+    RATE_LIMIT_AUTH_PER_MINUTE: '1000',
+    RATE_LIMIT_LINKS_PER_MINUTE: '1000',
   });
   ctx = await buildApp(env, { db, google: fakeGoogle });
   await ctx.app.listen({ host: '127.0.0.1', port: 0 });
@@ -411,6 +414,43 @@ describe('signaling over WebSocket', () => {
       rejected: [{ slug, reason: 'not-owner' }],
     });
     ws.close();
+  });
+});
+
+describe('rate limits', () => {
+  it('limits auth attempts per IP and answers 429 with a clear message', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      WEB_ORIGIN: ORIGIN,
+      JWT_SECRET: 'x'.repeat(40),
+      RATE_LIMIT_AUTH_PER_MINUTE: '3',
+      RATE_LIMIT_RTC_PER_MINUTE: '2',
+    });
+    const limited = await buildApp(env, { db, google: fakeGoogle });
+    try {
+      const attempt = () =>
+        limited.app.inject({
+          method: 'POST',
+          url: '/auth/google',
+          headers: JSON_HEADERS,
+          payload: { credential: 'forged-token-forged-token' },
+        });
+      const codes = [];
+      for (let i = 0; i < 4; i++) codes.push((await attempt()).statusCode);
+      expect(codes).toEqual([401, 401, 401, 429]);
+      const res = await attempt();
+      expect(res.json()).toMatchObject({ error: 'rate-limited' });
+      expect(res.headers['retry-after']).toBeDefined();
+
+      const rtc = [];
+      for (let i = 0; i < 3; i++) rtc.push((await limited.app.inject('/rtc-config')).statusCode);
+      expect(rtc).toEqual([200, 200, 429]);
+      // Health checks are never limited.
+      for (let i = 0; i < 5; i++)
+        expect((await limited.app.inject('/health')).statusCode).toBe(200);
+    } finally {
+      await limited.app.close();
+    }
   });
 });
 

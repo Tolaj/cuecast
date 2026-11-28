@@ -17,7 +17,7 @@ import {
   updateLink,
 } from '../db/repos';
 import type { ShareLinkDoc } from '../db/mongo';
-import { HttpError, parse, requireUser, type Ctx } from '../http';
+import { HttpError, limit, parse, requireUser, type Ctx } from '../http';
 
 const slugParams = z.object({ slug: slugSchema });
 
@@ -52,7 +52,7 @@ function toLink(ctx: Ctx, l: ShareLinkDoc): Link {
 const notFound = () => new HttpError(404, 'not-found', 'No such link');
 
 export function linkRoutes(app: FastifyInstance, ctx: Ctx): void {
-  app.post('/links', async (req, reply) => {
+  app.post('/links', limit(ctx.env.RATE_LIMIT_LINKS_PER_MINUTE), async (req, reply) => {
     const ownerId = await requireUser(ctx, req);
     const body = parse(createLinkSchema, req.body);
     const { link, created } = await createOrReuseLink(ctx.m, {

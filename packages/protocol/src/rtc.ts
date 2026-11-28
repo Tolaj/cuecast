@@ -9,6 +9,8 @@ export const iceServerSchema = z.object({
 /** Response of `GET /rtc-config`. */
 export const rtcConfigSchema = z.object({
   iceServers: z.array(iceServerSchema),
+  /** When short-lived TURN credentials stop working (ms since epoch). Clients refetch before then. */
+  expiresAt: z.number().optional(),
 });
 export type RtcConfig = z.infer<typeof rtcConfigSchema>;
 

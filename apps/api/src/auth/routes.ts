@@ -10,7 +10,7 @@ import {
   type GoogleProfile,
 } from '../db/repos';
 import type { UserDoc } from '../db/mongo';
-import { HttpError, parse, requireUser, type Ctx } from '../http';
+import { HttpError, limit, parse, requireUser, type Ctx } from '../http';
 import {
   REFRESH_COOKIE,
   clearAuthCookies,
@@ -60,7 +60,7 @@ function refreshTokenFrom(req: FastifyRequest): string | undefined {
 }
 
 export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
-  app.post('/auth/google', async (req, reply) => {
+  app.post('/auth/google', limit(ctx.env.RATE_LIMIT_AUTH_PER_MINUTE), async (req, reply) => {
     const { credential } = parse(googleLoginSchema, req.body);
     let profile: GoogleProfile;
     try {
@@ -73,7 +73,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
   });
 
   // Rotation: the old refresh token is consumed atomically and a new pair is issued.
-  app.post('/auth/refresh', async (req, reply) => {
+  app.post('/auth/refresh', limit(ctx.env.RATE_LIMIT_AUTH_PER_MINUTE), async (req, reply) => {
     const token = refreshTokenFrom(req);
     const session = token ? await consumeSession(ctx.m, hashToken(token)) : null;
     const user = session ? await findUser(ctx.m, session.userId) : null;
@@ -84,7 +84,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     return respondWithSession(ctx, req, reply, user._id, user);
   });
 
-  app.post('/auth/logout', async (req, reply) => {
+  app.post('/auth/logout', limit(ctx.env.RATE_LIMIT_AUTH_PER_MINUTE), async (req, reply) => {
     const token = refreshTokenFrom(req);
     if (token) await deleteSessionByHash(ctx.m, hashToken(token));
     clearAuthCookies(reply, ctx.env);

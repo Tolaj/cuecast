@@ -55,6 +55,22 @@ const envSchema = z
     COOKIE_SECURE: bool,
 
     ICE_SERVERS: iceServersFromEnv,
+    /** Cloudflare Realtime TURN key. When both are set, /rtc-config mints short-lived credentials. */
+    CLOUDFLARE_TURN_KEY_ID: z.string().optional(),
+    CLOUDFLARE_TURN_API_TOKEN: z.string().optional(),
+    TURN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(300)
+      .max(172800)
+      .default(4 * 3600),
+
+    /** Requests per minute per IP. Auth and TURN minting get tighter buckets. */
+    RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
+    RATE_LIMIT_AUTH_PER_MINUTE: z.coerce.number().int().positive().default(20),
+    RATE_LIMIT_RTC_PER_MINUTE: z.coerce.number().int().positive().default(30),
+    RATE_LIMIT_LINKS_PER_MINUTE: z.coerce.number().int().positive().default(60),
+
     MAX_VIEWERS_PER_LINK: z.coerce.number().int().positive().default(20),
     JOIN_RATE_PER_MINUTE: z.coerce.number().int().positive().default(30),
 

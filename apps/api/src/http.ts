@@ -56,3 +56,6 @@ export async function requireUser(ctx: Ctx, req: FastifyRequest): Promise<Types.
 export function sendError(reply: FastifyReply, err: HttpError): FastifyReply {
   return reply.status(err.status).send({ error: err.code, message: err.message });
 }
+
+/** Per-route rate limit (requests per minute per IP), on top of the global one. */
+export const limit = (max: number) => ({ config: { rateLimit: { max, timeWindow: '1 minute' } } });

@@ -46,6 +46,10 @@ export default defineConfig({
         JWT_SECRET: process.env.JWT_SECRET ?? 'e2e-only-secret-e2e-only-secret-e2e-only',
         COOKIE_PATH_PREFIX: '/api',
         AUTH_TEST_LOGIN: '1',
+        // Every test signs in and fetches ICE servers from the same IP.
+        RATE_LIMIT_AUTH_PER_MINUTE: '1000',
+        RATE_LIMIT_RTC_PER_MINUTE: '1000',
+        RATE_LIMIT_LINKS_PER_MINUTE: '1000',
       },
     },
     {

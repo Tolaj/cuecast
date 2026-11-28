@@ -94,7 +94,6 @@ export class ShareHost {
   private stopped = false;
   private backoff = 1000;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private rtcConfig: RTCConfiguration | null = null;
 
   constructor(private readonly opts: ShareHostOptions) {}
 
@@ -243,8 +242,8 @@ export class ShareHost {
   private async connectViewer(slug: string, viewerId: string): Promise<void> {
     const entry = this.entries.get(slug);
     if (!entry) return;
-    this.rtcConfig ??= await this.opts.getRtcConfig();
-    const peer = createPeer(this.rtcConfig, (data) =>
+    // Ask every time: the provider caches, and TURN credentials expire.
+    const peer = createPeer(await this.opts.getRtcConfig(), (data) =>
       this.send({ type: 'signal', to: viewerId, data }),
     );
     const viewerPeer: ViewerPeer = Object.assign(peer, { slug });

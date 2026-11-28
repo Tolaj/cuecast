@@ -1,4 +1,5 @@
 import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
 import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { RtcConfig } from '@cuecast/protocol';
@@ -7,8 +8,9 @@ import { authRoutes } from './auth/routes';
 import { TokenService } from './auth/tokens';
 import { connectDatabase, type Database } from './db/mongo';
 import type { Env } from './env';
-import { HttpError, sendError, type Ctx } from './http';
+import { HttpError, limit, sendError, type Ctx } from './http';
 import { linkRoutes } from './links/routes';
+import { IceServerProvider } from './rtc/ice';
 import { dbLinkAccess } from './signaling/access';
 import type { SignalingHub } from './signaling/hub';
 import { attachSignaling } from './signaling/ws';
@@ -49,6 +51,14 @@ export async function buildApp(env: Env, deps: Deps = {}): Promise<App> {
   });
 
   await app.register(cookie);
+  // In-memory counters keyed by IP; IPs are never stored or logged.
+  await app.register(rateLimit, {
+    global: true,
+    max: env.RATE_LIMIT_PER_MINUTE,
+    timeWindow: '1 minute',
+    errorResponseBuilder: (_req, ctx) =>
+      new HttpError(429, 'rate-limited', `Too many requests. Try again in ${ctx.after}.`),
+  });
   await app.register(cors, { origin: env.ALLOWED_ORIGINS, credentials: true });
 
   const allowed = new Set(env.ALLOWED_ORIGINS);
@@ -90,13 +100,18 @@ export async function buildApp(env: Env, deps: Deps = {}): Promise<App> {
     },
   };
 
-  app.get('/health', async () => ({ ok: true }));
+  app.get('/health', { config: { rateLimit: false } }, async () => ({ ok: true }));
 
-  // Phase 4 mints short-lived TURN credentials here. Until then it serves the configured servers.
-  app.get('/rtc-config', async (_req, reply): Promise<RtcConfig> => {
-    reply.header('cache-control', 'no-store');
-    return { iceServers: env.ICE_SERVERS };
-  });
+  // Mints short-lived TURN credentials when Cloudflare is configured, so it gets a tight limit.
+  const ice = new IceServerProvider(env, app.log);
+  app.get(
+    '/rtc-config',
+    limit(env.RATE_LIMIT_RTC_PER_MINUTE),
+    async (_req, reply): Promise<RtcConfig> => {
+      reply.header('cache-control', 'no-store');
+      return ice.get();
+    },
+  );
 
   authRoutes(app, ctx);
   linkRoutes(app, ctx);
