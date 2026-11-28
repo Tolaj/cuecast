@@ -97,7 +97,7 @@ test('a revoked link shows "revoked" to new viewers', async ({ browser }) => {
   sender.once('dialog', (d) => void d.accept());
   await row.getByRole('button', { name: /More actions/ }).click();
   await sender.getByRole('menuitem', { name: 'Revoke link' }).click();
-  await expect(row.getByText('Revoked')).toBeVisible();
+  await expect(row.getByText('Revoked', { exact: true })).toBeVisible();
 
   const after = await openViewer(browser, slug);
   await expect(after.getByRole('heading', { name: 'This link was turned off' })).toBeVisible();

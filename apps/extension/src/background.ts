@@ -198,8 +198,8 @@ const DESKTOP_SOURCES: Record<
   chrome.desktopCapture.DesktopCaptureSourceType[]
 > = {
   tab: [S.TAB, S.AUDIO],
-  window: [S.WINDOW],
-  screen: [S.SCREEN, S.AUDIO],
+  window: [S.WINDOW, S.SCREEN],
+  screen: [S.SCREEN, S.WINDOW, S.AUDIO],
 };
 
 /**

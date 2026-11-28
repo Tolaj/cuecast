@@ -11,7 +11,14 @@ import {
   stopRecording,
   store,
 } from './recording';
-import { hostedCount, onSenderChange, shareRecording, sync } from './sender';
+import {
+  deviceLinks,
+  hostedCount,
+  onSenderChange,
+  setKeepSharing,
+  shareRecording,
+  sync,
+} from './sender';
 
 /** The offscreen document: the extension's always-on recorder, share host and agent bridge. */
 
@@ -70,6 +77,11 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
       return state();
     case 'bridge.unpair':
       unpair();
+      return state();
+    case 'links':
+      return deviceLinks();
+    case 'link.keepSharing':
+      await setKeepSharing(msg.slug, msg.value);
       return state();
     case 'e2e.seed': {
       if (!E2E) throw new Error('Test hooks are disabled in this build.');

@@ -40,7 +40,7 @@ let recorder: ScreenRecorder | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
 let pendingTitle: string | undefined;
 const stopWaiters: ((r: StoredRecording | null) => void)[] = [];
-let crash: { id: string; chain: Promise<void> } | null = null;
+let crash: { id: string; chain: Promise<void>; release: () => void } | null = null;
 
 export function onRecordingChange(fn: (s: RecordingStatus) => void): void {
   onChange = fn;
@@ -168,8 +168,15 @@ export async function startRecording(opts: {
   }
   pendingTitle = opts.title;
   const id = crypto.randomUUID();
+  // Held while live so the library page never offers to "recover" a recording still in progress.
+  let release = () => {};
+  void navigator.locks?.request(
+    `cuecast-rec-${id}`,
+    () => new Promise<void>((res) => (release = res)),
+  );
   crash = {
     id,
+    release: () => release(),
     chain: store
       .beginPending({
         id,

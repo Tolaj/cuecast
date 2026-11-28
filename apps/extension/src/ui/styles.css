@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+@import '@cuecast/ui/theme.css';
+
+/* Shared components and this extension's pages. */
+@source '../../../../packages/ui/src';
+@source '..';
+
+/* Self-hosted would add 300 KB to the extension; the system stack is close to Inter. */
+:root {
+  --font-inter: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-jetbrains-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+body {
+  font-family: var(--font-sans);
+}

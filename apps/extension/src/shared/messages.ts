@@ -42,6 +42,13 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('sync') }),
   z.object({ type: z.literal('bridge.pair'), code: z.string().max(200), port: z.number().int() }),
   z.object({ type: z.literal('bridge.unpair') }),
+  /** This device's links, for the library page. */
+  z.object({ type: z.literal('links') }),
+  z.object({
+    type: z.literal('link.keepSharing'),
+    slug: z.string().min(14).max(64),
+    value: z.boolean(),
+  }),
   /** E2E builds only: store `size` deterministic bytes as a recording. */
   z.object({
     type: z.literal('e2e.seed'),

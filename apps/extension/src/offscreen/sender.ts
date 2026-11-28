@@ -140,3 +140,11 @@ export function shareRecording(recordingId: string): Promise<Link> {
   }
   return p;
 }
+
+/** Links made from this extension, newest first. */
+export const deviceLinks = (): Link[] => links.filter((l) => l.senderDeviceId === deviceId());
+
+export async function setKeepSharing(slug: string, value: boolean): Promise<void> {
+  await api(`/links/${slug}`, { method: 'PATCH', json: { keepSharing: value } });
+  await sync();
+}
