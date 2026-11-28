@@ -86,6 +86,15 @@ export function AppHeader({ breadcrumb }: { breadcrumb?: string }) {
       )}
       <div className="ml-auto flex items-center gap-2.5">
         <BridgeChip />
+        {breadcrumb && (
+          <Link
+            href="/library"
+            className={cx(pill, 'hidden gap-2 bg-ink text-bg hover:opacity-85 sm:inline-flex')}
+          >
+            <span className="h-2 w-2 rounded-full bg-rec" aria-hidden="true" />
+            New recording
+          </Link>
+        )}
         {session.status === 'signed-in' ? (
           <AccountMenu name={session.user.name} email={session.user.email} />
         ) : session.status === 'signed-out' ? (

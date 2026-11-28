@@ -1,7 +1,7 @@
 'use client';
 
 import { formatBytes, formatDuration, type StoredRecording } from '@cuecast/core';
-import { Button, Chip, Skeleton } from '@cuecast/ui';
+import { Button, Chip, Skeleton, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +9,7 @@ import { useLibrary } from '@/lib/library';
 import { useSender } from '@/lib/sender';
 import { useSession } from '@/lib/session';
 import { AppShell } from '../AppShell';
-import { Chapters } from '../MarkerTrack';
+import { useObjectUrl } from '../useObjectUrl';
 import { Player, usePlayback } from '../Player';
 import { ShareDialog } from '../ShareDialog';
 import { SignInDialog } from '../SignInDialog';
@@ -23,6 +23,7 @@ import {
   download,
   lastViewed,
   rename,
+  shortDate,
 } from './actions';
 
 /** One recording: watch it, and manage the link that shares it. */
@@ -76,7 +77,6 @@ export function RecordingPage({ id }: { id: string }) {
 
 function Recording({ rec }: { rec: StoredRecording }) {
   const sender = useSender();
-  const router = useRouter();
   const playback = usePlayback();
   const [name, setName] = useState(rec.name);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -86,116 +86,187 @@ function Recording({ rec }: { rec: StoredRecording }) {
   return (
     <>
       <Hero header={<AppHeader breadcrumb={rec.name} />}>
-        <div
-          id="main"
-          tabIndex={-1}
-          className="grid grid-cols-[minmax(0,1fr)] gap-6 outline-none lg:grid-cols-[minmax(0,1fr)_340px]"
-        >
-          <div className="flex min-w-0 flex-col gap-5">
+        <div id="main" tabIndex={-1} className="flex flex-col gap-6 pt-2 outline-none">
+          <div className="flex flex-wrap items-stretch gap-5">
             <Player
               playback={playback}
               blob={rec.blob}
               markers={rec.markers}
               durationMs={rec.durationMs}
+              className="min-w-0 flex-[999_1_640px] self-start"
             />
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="min-w-[min(100%,320px)] flex-1">
-                <h1 className="sr-only">{rec.name}</h1>
-                <input
-                  ref={nameRef}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  onBlur={async () => setName(await rename(rec, link, name))}
-                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                  maxLength={200}
-                  aria-label="Recording name"
-                  className="-mx-1 w-full rounded-md bg-transparent px-1 text-2xl font-bold tracking-[-0.04em] text-ellipsis sm:text-4xl"
-                />
-                <p className="mt-1 text-muted">
-                  {new Date(rec.createdAt).toLocaleString([], {
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })}{' '}
-                  · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button onClick={() => nameRef.current?.select()}>Rename</Button>
-                <Button onClick={() => download(rec)}>Download</Button>
-              </div>
+            <ChapterCard rec={rec} currentMs={playback.currentMs} onSeek={playback.seek} />
+          </div>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="min-w-[min(100%,320px)] flex-1">
+              <h1 className="sr-only">{rec.name}</h1>
+              <input
+                ref={nameRef}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onBlur={async () => setName(await rename(rec, link, name))}
+                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                maxLength={200}
+                aria-label="Recording name"
+                className="-mx-1 w-full rounded-md bg-transparent px-1 text-2xl font-bold tracking-[-0.045em] text-ellipsis sm:text-[40px]"
+              />
+              <p className="mt-1 text-muted">
+                {new Date(rec.createdAt).toLocaleString([], {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })}{' '}
+                · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button onClick={() => nameRef.current?.select()}>Rename</Button>
+              <Button onClick={() => download(rec)}>Download</Button>
             </div>
           </div>
-          <SharePanel rec={rec} />
         </div>
       </Hero>
 
-      <main className="mx-auto flex max-w-[1248px] flex-col gap-8 px-6 py-10">
-        <Chapters markers={rec.markers} currentMs={playback.currentMs} onSeek={playback.seek} />
-        <div className="flex flex-wrap gap-2">
-          {link && (
-            <Button variant="danger" onClick={() => confirmRevoke(link.slug)}>
-              Revoke link
-            </Button>
-          )}
-          <Button
-            variant="danger"
-            onClick={async () => {
-              if (await confirmDeleteRecording(rec, link)) router.push('/library');
-            }}
-          >
-            Delete recording
-          </Button>
-        </div>
+      <main className="mx-auto flex max-w-[1248px] flex-wrap items-start gap-5 px-6 pb-16 pt-6">
+        <SharePanel rec={rec} />
+        <OtherRecordings currentId={rec.id} />
       </main>
     </>
+  );
+}
+
+/** White card beside the player: the chapters the recording was marked with. */
+function ChapterCard({
+  rec,
+  currentMs,
+  onSeek,
+}: {
+  rec: StoredRecording;
+  currentMs: number;
+  onSeek: (ms: number) => void;
+}) {
+  const markers = rec.markers;
+  const active = markers.reduce((acc, m, i) => (m.atMs <= currentMs ? i : acc), -1);
+  return (
+    <section
+      aria-labelledby="chapters-title"
+      className="on-white flex min-w-0 flex-[1_1_300px] flex-col gap-1.5 rounded-[20px] bg-surface p-5"
+    >
+      <h2 id="chapters-title" className="px-1 pb-2 text-lg font-bold">
+        Chapters
+      </h2>
+      {markers.length === 0 ? (
+        <p className="px-1 text-sm leading-relaxed text-muted">
+          No chapters. Add a marker while recording, or ask your agent to, and each part shows up
+          here.
+        </p>
+      ) : (
+        <ol className="flex flex-col gap-1">
+          {markers.map((m, i) => (
+            <li key={`${m.atMs}-${i}`}>
+              <button
+                type="button"
+                aria-current={i === active ? 'true' : undefined}
+                onClick={() => onSeek(m.atMs)}
+                className={cx(
+                  'flex min-h-11 w-full items-center gap-3.5 rounded-full px-3.5 text-left',
+                  i === active ? 'bg-ink text-bg' : 'hover:bg-raised',
+                )}
+              >
+                <span className="font-mono text-[13px] opacity-75">{formatDuration(m.atMs)}</span>
+                <span className="font-semibold">{m.label}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
 function SharePanel({ rec }: { rec: StoredRecording }) {
   const sender = useSender();
   const session = useSession();
+  const router = useRouter();
   const [dialog, setDialog] = useState<'share' | 'sign-in' | null>(null);
   const link = sender.links.find((l) => l.localRecordingId === rec.id && l.status === 'active');
   const status = link ? sender.statuses[link.slug] : undefined;
   const online = !!link && (link.online || !!status?.hosted);
   const error = link ? sender.errors[link.slug] : undefined;
+  const row = 'flex items-center justify-between border-b border-line py-3 text-sm last:border-b-0';
+
+  const deleteButton = (
+    <Button
+      variant="danger"
+      size="sm"
+      onClick={async () => {
+        if (await confirmDeleteRecording(rec, link)) router.push('/library');
+      }}
+    >
+      Delete recording
+    </Button>
+  );
 
   return (
-    <aside
+    <section
       aria-label="Sharing"
-      className="on-white flex flex-col gap-3.5 self-start rounded-[20px] bg-surface p-5"
+      className="min-w-0 flex-[999_1_560px] overflow-hidden rounded-card border border-line"
     >
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-xl font-bold">Share</h2>
-        <Chip tone={online ? 'ok' : 'neutral'}>
-          {!link ? 'Private' : online ? 'Online' : sender.leader ? 'Connecting…' : 'Offline'}
-        </Chip>
+      <div className="flex flex-col gap-3.5 px-6 py-5">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-xl font-bold">Share</h2>
+          <Chip tone={online ? 'ok' : 'neutral'}>
+            {!link ? 'Private' : online ? 'Online' : sender.leader ? 'Connecting…' : 'Offline'}
+          </Chip>
+        </div>
+        {link ? (
+          <>
+            <div className="flex items-center gap-2.5 rounded-full border border-line py-1 pl-[18px] pr-1">
+              <input
+                readOnly
+                value={link.url}
+                aria-label="Share link"
+                data-testid="share-link"
+                onFocus={(e) => e.currentTarget.select()}
+                className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] outline-none"
+              />
+              <Button variant="ink" className="h-[38px]" onClick={() => void copyLink(link.url)}>
+                Copy link
+              </Button>
+            </div>
+            <p className="text-[13px] text-faint">
+              Plays straight from this browser while Cuecast is open here.
+            </p>
+            {error && <p className="text-[13px] text-warn">{error}</p>}
+          </>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p className="max-w-md text-sm leading-relaxed text-muted">
+              Only you can see this recording. Share it to get a link that plays straight from this
+              browser.
+            </p>
+            <Button
+              variant="ink"
+              onClick={() => setDialog(session.status === 'signed-in' ? 'share' : 'sign-in')}
+            >
+              {session.status === 'signed-in' ? 'Share' : 'Share…'}
+            </Button>
+          </div>
+        )}
       </div>
 
-      {link ? (
-        <>
-          <input
-            readOnly
-            value={link.url}
-            aria-label="Share link"
-            data-testid="share-link"
-            onFocus={(e) => e.currentTarget.select()}
-            className="h-11 rounded-full bg-raised px-4 font-mono text-xs"
-          />
-          <Button variant="ink" className="h-11" onClick={() => void copyLink(link.url)}>
-            Copy link
-          </Button>
-          <LinkSwitches
-            link={link}
-            local
-            className="flex items-center justify-between border-t border-line pt-3.5 text-sm"
-          />
-          <div className="flex items-center justify-between border-t border-line pt-3.5 text-sm">
+      {link && (
+        <div className="border-t border-line px-6 py-1.5">
+          <LinkSwitches link={link} local className={row} />
+          <div className={row}>
             <span className="font-medium">Expires</span>
             <ExpirySelect link={link} />
           </div>
-          {error && <p className="text-[13px] text-warn">{error}</p>}
-          <dl className="flex gap-7 border-t border-line pt-4">
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-end gap-7 border-t border-line px-6 py-5">
+        {link && (
+          <dl className="flex gap-7">
             {[
               { label: 'views', value: String(link.viewCount) },
               { label: 'watching', value: String(status?.sending ?? 0) },
@@ -203,34 +274,99 @@ function SharePanel({ rec }: { rec: StoredRecording }) {
             ].map((s) => (
               <div key={s.label} className="flex flex-col-reverse">
                 <dt className="text-[13px] text-faint">{s.label}</dt>
-                <dd className="text-2xl font-bold tabular-nums">{s.value}</dd>
+                <dd className="text-[28px] font-bold leading-none tracking-[-0.04em] tabular-nums">
+                  {s.value}
+                </dd>
               </div>
             ))}
           </dl>
-          <p className="text-[13px] text-faint">
-            The video goes straight from this browser. Keep Cuecast open so viewers can watch.
-          </p>
-        </>
-      ) : (
-        <>
-          <p className="text-sm leading-relaxed text-muted">
-            Only you can see this recording. Share it to get a link that plays straight from this
-            browser.
-          </p>
-          <Button
-            variant="ink"
-            className="h-11"
-            onClick={() => setDialog(session.status === 'signed-in' ? 'share' : 'sign-in')}
-          >
-            {session.status === 'signed-in' ? 'Share' : 'Share…'}
-          </Button>
-        </>
-      )}
+        )}
+        <div className="ml-auto flex flex-wrap gap-2">
+          {link && (
+            <Button variant="danger" size="sm" onClick={() => confirmRevoke(link.slug)}>
+              Revoke link
+            </Button>
+          )}
+          {deleteButton}
+        </div>
+      </div>
 
       {dialog === 'share' && <ShareDialog recording={rec} onClose={() => setDialog(null)} />}
       {dialog === 'sign-in' && (
         <SignInDialog onClose={() => setDialog(null)} onSignedIn={() => setDialog('share')} />
       )}
-    </aside>
+    </section>
   );
+}
+
+/** Jump to another recording without going back to the library. */
+function OtherRecordings({ currentId }: { currentId: string }) {
+  const { recordings } = useLibrary();
+  const sender = useSender();
+  const [query, setQuery] = useState('');
+  const bytes = recordings.reduce((n, r) => n + r.size, 0);
+  const q = query.trim().toLowerCase();
+  const shown = q ? recordings.filter((r) => r.name.toLowerCase().includes(q)) : recordings;
+
+  return (
+    <nav
+      aria-label="Your recordings"
+      className="on-black flex min-w-0 flex-[1_1_320px] flex-col gap-2.5 rounded-card bg-surface p-[18px]"
+    >
+      <div className="flex items-baseline justify-between px-1">
+        <h2 className="text-base font-semibold tracking-normal">Your recordings</h2>
+        <span className="text-[13px] text-faint">
+          {recordings.length} · {formatBytes(bytes)}
+        </span>
+      </div>
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        aria-label="Search recordings"
+        placeholder="Search recordings"
+        className="h-[38px] rounded-full border border-line bg-bg px-3.5 text-sm placeholder:text-faint"
+      />
+      <ul className="flex flex-col gap-1.5">
+        {shown.map((r) => {
+          const link = sender.links.find(
+            (l) => l.localRecordingId === r.id && l.status === 'active',
+          );
+          const online = !!link && (link.online || !!sender.statuses[link.slug]?.hosted);
+          const current = r.id === currentId;
+          return (
+            <li key={r.id}>
+              <Link
+                href={`/library/${r.id}`}
+                aria-current={current ? 'page' : undefined}
+                className={cx(
+                  'flex items-center gap-3 rounded-[14px] border p-2',
+                  current ? 'border-ink' : 'border-transparent hover:bg-raised',
+                )}
+              >
+                <span className="relative h-[47px] w-[84px] shrink-0 overflow-hidden rounded-lg thumb-placeholder">
+                  <Thumb blob={r.thumb} />
+                  <span className="absolute bottom-0.5 right-1.5 font-mono text-[10.5px] text-white drop-shadow">
+                    {formatDuration(r.durationMs)}
+                  </span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{r.name}</span>
+                  <span className="block text-[12.5px] text-faint">{shortDate(r.createdAt)}</span>
+                </span>
+                <span className={cx('text-xs font-semibold', online ? 'text-ok' : 'text-faint')}>
+                  {!link ? 'Private' : online ? 'Online' : 'Offline'}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+function Thumb({ blob }: { blob: Blob | null }) {
+  const url = useObjectUrl(blob);
+  return url ? <img src={url} alt="" className="h-full w-full object-cover" /> : null;
 }
