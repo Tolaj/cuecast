@@ -44,9 +44,9 @@ export function Settings() {
           </h1>
         </div>
       </Hero>
-      <main className="mx-auto grid max-w-[1248px] items-start gap-8 px-6 py-10 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
+      <main className="mx-auto grid max-w-[1248px] grid-cols-[minmax(0,1fr)] items-start gap-8 px-6 py-10 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
         <nav aria-label="Settings sections" className="md:sticky md:top-6">
-          <ul className="flex gap-1 overflow-x-auto md:flex-col">
+          <ul className="flex flex-wrap gap-1 md:flex-col">
             {SECTIONS.map((s) => (
               <li key={s.id}>
                 <a

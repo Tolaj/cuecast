@@ -103,7 +103,7 @@ export function RecordingRow({
           <span className={frame}>{picture}</span>
         )}
 
-        <div className="min-w-0 flex-[1_1_240px]">
+        <div className="min-w-0 flex-[1_1_180px] sm:flex-[1_1_240px]">
           {rec ? (
             <input
               value={name}
@@ -112,7 +112,7 @@ export function RecordingRow({
               onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
               maxLength={200}
               aria-label="Recording name"
-              className="-mx-1 w-full rounded-md bg-transparent px-1 text-base font-semibold"
+              className="-mx-1 w-full rounded-md bg-transparent px-1 text-base font-semibold text-ellipsis"
             />
           ) : (
             <p
@@ -135,38 +135,40 @@ export function RecordingRow({
           </p>
         </div>
 
-        <span className={cx('w-16 text-[13px] font-semibold', online ? 'text-ok' : 'text-faint')}>
-          {state}
-        </span>
-        <span className="w-20 text-[13px] tabular-nums text-faint">
-          {link ? `${link.viewCount} view${link.viewCount === 1 ? '' : 's'}` : ''}
-        </span>
+        <div className="flex w-full items-center gap-4 sm:w-auto">
+          <span className={cx('w-16 text-[13px] font-semibold', online ? 'text-ok' : 'text-faint')}>
+            {state}
+          </span>
+          <span className="mr-auto w-20 text-[13px] tabular-nums text-faint sm:mr-0">
+            {link ? `${link.viewCount} view${link.viewCount === 1 ? '' : 's'}` : ''}
+          </span>
 
-        {ended ? (
-          <Button size="sm" variant="danger" onClick={() => confirmDeleteLink(link.slug)}>
-            Delete
-          </Button>
-        ) : link ? (
-          <Button size="sm" className="min-w-24" onClick={() => void copyLink(link.url)}>
-            Copy link
-          </Button>
-        ) : (
-          <Button size="sm" variant="ink" className="min-w-24" onClick={onShare}>
-            {session.status === 'signed-in' ? 'Share' : 'Share…'}
-          </Button>
-        )}
-        {!ended && (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={panelId}
-            aria-label={`More for ${title}`}
-            onClick={onToggle}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line hover:bg-raised"
-          >
-            <MoreIcon width={20} height={20} />
-          </button>
-        )}
+          {ended ? (
+            <Button size="sm" variant="danger" onClick={() => confirmDeleteLink(link.slug)}>
+              Delete
+            </Button>
+          ) : link ? (
+            <Button size="sm" className="min-w-24" onClick={() => void copyLink(link.url)}>
+              Copy link
+            </Button>
+          ) : (
+            <Button size="sm" variant="ink" className="min-w-24" onClick={onShare}>
+              {session.status === 'signed-in' ? 'Share' : 'Share…'}
+            </Button>
+          )}
+          {!ended && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={panelId}
+              aria-label={`More for ${title}`}
+              onClick={onToggle}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line hover:bg-raised"
+            >
+              <MoreIcon width={20} height={20} />
+            </button>
+          )}
+        </div>
       </div>
 
       {error && <p className="px-5 pb-3 text-[13px] text-warn">{error}</p>}

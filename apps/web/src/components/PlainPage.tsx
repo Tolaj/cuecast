@@ -24,7 +24,9 @@ export function PlainPage({
           )}
         </div>
       </Hero>
-      <main className="mx-auto max-w-[780px] px-6 py-12">{children}</main>
+      <main className="mx-auto max-w-[1248px] px-6 py-12">
+        <div className="max-w-[780px]">{children}</div>
+      </main>
       <SiteFooter />
     </>
   );

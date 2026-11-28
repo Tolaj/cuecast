@@ -22,7 +22,7 @@ export function SharingIndicator({ recording }: { recording: boolean }) {
   return (
     <div
       role="status"
-      className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-full bg-ink py-2 pl-5 pr-2 text-sm text-bg shadow-[0_16px_40px_-12px_rgb(40_20_10/0.45)]"
+      className="fixed inset-x-4 bottom-4 z-30 flex items-center justify-between gap-4 rounded-3xl bg-ink sm:inset-x-auto sm:bottom-6 sm:left-1/2 sm:w-max sm:-translate-x-1/2 sm:rounded-full py-2 pl-5 pr-2 text-sm text-bg shadow-[0_16px_40px_-12px_rgb(40_20_10/0.45)]"
     >
       <span>
         <span className="font-medium">

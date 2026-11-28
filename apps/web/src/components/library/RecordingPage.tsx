@@ -89,7 +89,7 @@ function Recording({ rec }: { rec: StoredRecording }) {
         <div
           id="main"
           tabIndex={-1}
-          className="grid gap-6 outline-none lg:grid-cols-[minmax(0,1fr)_340px]"
+          className="grid grid-cols-[minmax(0,1fr)] gap-6 outline-none lg:grid-cols-[minmax(0,1fr)_340px]"
         >
           <div className="flex min-w-0 flex-col gap-5">
             <Player
@@ -99,7 +99,7 @@ function Recording({ rec }: { rec: StoredRecording }) {
               durationMs={rec.durationMs}
             />
             <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[min(100%,320px)] flex-1">
                 <h1 className="sr-only">{rec.name}</h1>
                 <input
                   ref={nameRef}
@@ -109,7 +109,7 @@ function Recording({ rec }: { rec: StoredRecording }) {
                   onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                   maxLength={200}
                   aria-label="Recording name"
-                  className="-mx-1 w-full rounded-md bg-transparent px-1 text-3xl font-bold tracking-[-0.04em] sm:text-4xl"
+                  className="-mx-1 w-full rounded-md bg-transparent px-1 text-2xl font-bold tracking-[-0.04em] text-ellipsis sm:text-4xl"
                 />
                 <p className="mt-1 text-muted">
                   {new Date(rec.createdAt).toLocaleString([], {

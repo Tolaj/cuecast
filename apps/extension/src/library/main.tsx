@@ -132,7 +132,7 @@ function Library() {
       <main id="main" tabIndex={-1} className="mx-auto max-w-[1168px] px-6 pb-24 pt-8 outline-none">
         <Recovery onRecovered={reload} />
 
-        <div className="flex justify-end">
+        <div>
           {usage && (
             <div className="w-64">
               <ProgressBar

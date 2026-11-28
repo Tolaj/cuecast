@@ -76,7 +76,7 @@ export function Landing() {
         aria-labelledby="agents-title"
         className="mt-6 border-y border-line bg-raised/40"
       >
-        <div className="mx-auto grid max-w-[1248px] gap-14 px-6 py-24 lg:grid-cols-[2fr_3fr]">
+        <div className="mx-auto grid max-w-[1248px] grid-cols-[minmax(0,1fr)] gap-14 px-6 py-24 lg:grid-cols-[2fr_3fr]">
           <div className="flex flex-col gap-4">
             <h2 id="agents-title" className="text-5xl font-bold leading-[1.08] tracking-[-0.045em]">
               Your agent can hold the camera.

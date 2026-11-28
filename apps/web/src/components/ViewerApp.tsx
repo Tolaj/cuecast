@@ -11,7 +11,7 @@ import {
   safeFilename,
   type ViewerState,
 } from '@cuecast/core';
-import { Button, DownloadIcon, ProgressBar, Spinner } from '@cuecast/ui';
+import { Button, DownloadIcon, ProgressBar, Spinner, cx } from '@cuecast/ui';
 import type { PublicLink } from '@cuecast/protocol';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -200,10 +200,17 @@ export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
       </Hero>
 
       <main className="mx-auto grid max-w-[1248px] items-start gap-8 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div>
-          <Chapters markers={markers} currentMs={playback.currentMs} onSeek={playback.seek} />
-        </div>
-        <aside className="flex flex-col gap-2.5 rounded-card border border-line p-6 lg:col-start-2">
+        {markers.length > 0 && (
+          <div>
+            <Chapters markers={markers} currentMs={playback.currentMs} onSeek={playback.seek} />
+          </div>
+        )}
+        <aside
+          className={cx(
+            'flex flex-col gap-2.5 rounded-card border border-line p-6',
+            markers.length ? 'lg:col-start-2' : 'max-w-[560px]',
+          )}
+        >
           <h2 className="text-lg font-bold">Sent directly to you</h2>
           <p className="leading-relaxed text-muted">
             {state.kind === 'ready'
