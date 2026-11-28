@@ -2,6 +2,7 @@
 
 import {
   ScreenRecorder,
+  baseMime,
   captureFrame,
   defaultRecordingName,
   downloadBlob,
@@ -15,7 +16,7 @@ import {
 } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
 import { useSyncExternalStore } from 'react';
-import { saveRecording } from './library';
+import { saveRecording, store } from './library';
 import { toast } from './toast';
 
 /**
@@ -71,6 +72,58 @@ function set(patch: Partial<RecordingSnapshot>): void {
 let recorder: ScreenRecorder | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
 let pendingTitle: string | undefined;
+
+/**
+ * Crash safety: every 1 s timeslice is written to IndexedDB while recording, so a closed or crashed
+ * tab can be recovered on the next visit. Writes are chained to keep them in order. A Web Lock named
+ * after the session is held while it's live, so other tabs don't offer to "recover" it.
+ */
+let crash: { id: string; chain: Promise<void>; release: () => void } | null = null;
+
+function beginCrashSafety(r: ScreenRecorder, title: string | undefined): void {
+  const id = crypto.randomUUID();
+  let release = () => {};
+  if (navigator.locks?.request) {
+    void navigator.locks.request(
+      `cuecast-rec-${id}`,
+      () => new Promise<void>((res) => (release = res)),
+    );
+  }
+  const chain = store
+    .beginPending({
+      id,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      mime: baseMime(r.mimeType),
+      codecMime: r.mimeType || undefined,
+      title,
+      markers: [],
+      elapsedMs: 0,
+      chunkCount: 0,
+    })
+    .catch(() => {});
+  crash = { id, chain, release: () => release() };
+}
+
+function writeChunk(chunk: Blob, index: number): void {
+  const c = crash;
+  const r = recorder;
+  if (!c || !r) return;
+  const progress = { elapsedMs: Math.round(r.elapsedMs), markers: [...r.currentMarkers] };
+  c.chain = c.chain.then(() => store.putPendingChunk(c.id, index, chunk, progress)).catch(() => {});
+}
+
+/** The recording was saved for real: drop the crash copy. */
+function endCrashSafety(saved: boolean): void {
+  const c = crash;
+  crash = null;
+  if (!c) return;
+  void c.chain.then(async () => {
+    // If saving failed, keep the crash copy so the recording can still be recovered.
+    if (saved) await store.deletePending(c.id).catch(() => {});
+    c.release();
+  });
+}
 const stopWaiters: ((r: StoredRecording | null) => void)[] = [];
 let pendingStart: {
   opts: StartOptions;
@@ -125,12 +178,14 @@ function getRecorder(): ScreenRecorder {
         ticker = setInterval(() => set({ elapsedMs: recorder?.elapsedMs ?? 0 }), 250);
       }
     },
+    onChunk: writeChunk,
     // Also fires when the browser's own "Stop sharing" bar ends the capture.
     onStop: (result) => {
       const title = pendingTitle;
       pendingTitle = undefined;
       set({ markers: [], elapsedMs: 0, agent: null });
       void persist(result, title).then((rec) => {
+        endCrashSafety(!!rec);
         for (const w of stopWaiters.splice(0)) w(rec);
       });
     },
@@ -152,6 +207,7 @@ async function doStart(opts: StartOptions): Promise<void> {
     throw e;
   }
   pendingTitle = opts.title;
+  beginCrashSafety(r, opts.title);
   set({ markers: [], agent: opts.agent ?? null });
   if (r.micWasBlocked) toast('Microphone blocked. Recording without it.', 'warn');
 }
@@ -244,6 +300,12 @@ export function addMarker(label?: string): Marker {
   const r = requireLive();
   const m = r.addMarker(label?.trim() || `Marker ${r.currentMarkers.length + 1}`);
   set({ markers: [...r.currentMarkers] });
+  // Markers matter most after a crash, so don't wait for the next chunk to store them.
+  const c = crash;
+  if (c) {
+    const markers = [...r.currentMarkers];
+    c.chain = c.chain.then(() => store.updatePending(c.id, { markers })).catch(() => {});
+  }
   return m;
 }
 

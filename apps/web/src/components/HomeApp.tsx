@@ -5,6 +5,7 @@ import { useRecorder } from '@/lib/use-recorder';
 import { AppShell } from './AppShell';
 import { Library } from './Library';
 import { RecorderPanel } from './RecorderPanel';
+import { RecoveryNotice } from './RecoveryNotice';
 import { AgentBanner } from './AgentPrompts';
 import { HowLinksWork, StorageCard } from './SidePanels';
 
@@ -22,6 +23,7 @@ export function HomeApp() {
   return (
     <AppShell recording={live}>
       <main className="mx-auto max-w-[1120px] px-6 pb-28 pt-10" ref={topRef}>
+        {!live && <RecoveryNotice />}
         {live ? (
           <>
             {recorder.agent && <AgentBanner agent={recorder.agent} />}

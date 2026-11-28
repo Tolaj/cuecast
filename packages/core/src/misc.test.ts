@@ -76,3 +76,39 @@ describe('RecordingStore', () => {
     store.close();
   });
 });
+
+describe('pending recordings (crash safety)', () => {
+  it('stores chunks as they arrive and reassembles them in order', async () => {
+    const store = new RecordingStore(`test-${Math.random()}`);
+    await store.beginPending({
+      id: 's1',
+      startedAt: 1,
+      updatedAt: 1,
+      mime: 'video/webm',
+      markers: [],
+      elapsedMs: 0,
+      chunkCount: 0,
+    });
+    // Writes can land out of order; reassembly sorts by index.
+    await store.putPendingChunk('s1', 1, new Blob([new Uint8Array([3, 4])]), {
+      elapsedMs: 2000,
+      markers: [],
+    });
+    await store.putPendingChunk('s1', 0, new Blob([new Uint8Array([1, 2])]), {
+      elapsedMs: 1000,
+      markers: [{ atMs: 500, label: 'Hi' }],
+    });
+    await store.updatePending('s1', { title: 'Crash test' });
+
+    const [s] = await store.listPending();
+    expect(s).toMatchObject({ id: 's1', chunkCount: 2, title: 'Crash test' });
+    const blob = await store.pendingBlob('s1');
+    expect(Array.from(new Uint8Array(await blob!.arrayBuffer()))).toEqual([1, 2, 3, 4]);
+    expect(blob!.type).toBe('video/webm');
+
+    await store.deletePending('s1');
+    expect(await store.listPending()).toEqual([]);
+    expect(await store.pendingBlob('s1')).toBeNull();
+    store.close();
+  });
+});

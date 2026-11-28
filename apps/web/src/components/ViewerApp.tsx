@@ -1,8 +1,10 @@
 'use client';
 
 import {
+  ProgressivePlayback,
   ViewerClient,
   extFor,
+  msePlayableType,
   formatBytes,
   formatDuration,
   safeFilename,
@@ -38,19 +40,55 @@ function initialState(info: LinkInfo): ViewerState {
 /** `null`: the link doesn't exist. `undefined`: the API couldn't be reached, so just try connecting. */
 export type LinkInfo = PublicLink | null | undefined;
 
+interface Stream {
+  src: string;
+  failed: boolean;
+}
+
 export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
   const [state, setState] = useState<ViewerState>(() => initialState(info));
+  const [stream, setStream] = useState<Stream | null>(null);
   const clientRef = useRef<ViewerClient | null>(null);
+  const streamRef = useRef<ProgressivePlayback | null>(null);
   const final = info === null || (!!info && info.status !== 'active');
 
   useEffect(() => {
     // Revoked, expired and unknown links are final: no reason to open a connection.
     if (final) return;
-    const client = new ViewerClient({ wsUrl: WS_URL, slug, getRtcConfig, onState: setState });
+    const client = new ViewerClient({
+      wsUrl: WS_URL,
+      slug,
+      getRtcConfig,
+      onState: (s) => {
+        if (s.kind === 'ready') streamRef.current?.end();
+        setState(s);
+      },
+      // Play while downloading when the browser can decode the stream; otherwise wait for the file.
+      onMeta: (meta, resumed) => {
+        if (resumed && streamRef.current) return;
+        streamRef.current?.destroy();
+        streamRef.current = null;
+        const type = msePlayableType(meta.codecMime);
+        if (!type) return setStream(null);
+        const p = new ProgressivePlayback(type, meta.durationMs, () =>
+          setStream((cur) => (cur ? { ...cur, failed: true } : cur)),
+        );
+        streamRef.current = p;
+        setStream({ src: p.url, failed: false });
+      },
+      onChunk: (chunk) => streamRef.current?.append(chunk),
+    });
     clientRef.current = client;
     client.start();
-    return () => client.stop();
+    return () => {
+      client.stop();
+      streamRef.current?.destroy();
+      streamRef.current = null;
+    };
   }, [slug, final]);
+
+  const streaming =
+    !!stream && !stream.failed && (state.kind === 'receiving' || state.kind === 'ready');
 
   // Lets e2e tests compare the received file with the original without copying it out.
   useEffect(() => {
@@ -62,9 +100,11 @@ export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
         size: blob.size,
         expected: meta.size,
         complete,
+        progressive: !!stream && !stream.failed,
+        resumedFrom: clientRef.current?.resumedFrom ?? 0,
       };
     });
-  }, [state]);
+  }, [state, stream]);
 
   useEffect(() => {
     if (state.kind === 'receiving' || state.kind === 'ready') {
@@ -77,7 +117,16 @@ export function ViewerApp({ slug, info }: { slug: string; info: LinkInfo }) {
     <>
       <ViewerHeader />
       <main className="mx-auto max-w-[1120px] px-6 py-10">
-        {state.kind === 'ready' ? (
+        {streaming && (state.kind === 'receiving' || state.kind === 'ready') ? (
+          <Streaming
+            state={state}
+            streamSrc={stream.src}
+            allowDownload={
+              info?.allowDownload ??
+              (state.kind === 'ready' ? state.file.meta : state.meta).allowDownload
+            }
+          />
+        ) : state.kind === 'ready' ? (
           <Ready
             state={state}
             allowDownload={info?.allowDownload ?? state.file.meta.allowDownload}
@@ -298,14 +347,71 @@ function Ready({
   allowDownload: boolean;
 }) {
   const { blob, meta } = state.file;
-  const downloadUrl = useMemo(() => URL.createObjectURL(blob), [blob]);
-  useEffect(() => () => URL.revokeObjectURL(downloadUrl), [downloadUrl]);
-
   return (
     <div data-testid="viewer" data-state="ready">
       <div className="overflow-hidden rounded-card border border-line bg-surface">
         <Player blob={blob} markers={meta.markers} durationMs={meta.durationMs} />
       </div>
+      <ReadyDetails state={state} allowDownload={allowDownload} />
+    </div>
+  );
+}
+
+/**
+ * Plays from MediaSource while the file arrives. Stays mounted from "receiving" to "ready" so
+ * playback isn't interrupted when the download finishes.
+ */
+function Streaming({
+  state,
+  streamSrc,
+  allowDownload,
+}: {
+  state: Extract<ViewerState, { kind: 'receiving' | 'ready' }>;
+  streamSrc: string;
+  allowDownload: boolean;
+}) {
+  const meta = state.kind === 'ready' ? state.file.meta : state.meta;
+  const pct = state.kind === 'receiving' && meta.size ? (state.received / meta.size) * 100 : 100;
+  return (
+    <div data-testid="viewer" data-state={state.kind} data-progressive="true">
+      <div className="overflow-hidden rounded-card border border-line bg-surface">
+        <Player streamSrc={streamSrc} markers={meta.markers} durationMs={meta.durationMs} />
+      </div>
+      {state.kind === 'receiving' ? (
+        <div className="mt-6" role="status" aria-live="polite">
+          <h1 className="text-2xl font-semibold tracking-tight">{meta.name}</h1>
+          <div className="mt-4 flex items-center gap-4">
+            <div className="flex-1">
+              <ProgressBar value={pct} label="Download progress" />
+            </div>
+            <span className="font-mono text-xs text-muted" data-testid="progress">
+              {formatBytes(state.received)} of {formatBytes(meta.size)}
+            </span>
+          </div>
+          <p className="mt-2 text-sm text-muted">
+            You can start watching now. The rest arrives directly from the sender while you watch.
+          </p>
+        </div>
+      ) : (
+        <ReadyDetails state={state} allowDownload={allowDownload} />
+      )}
+    </div>
+  );
+}
+
+function ReadyDetails({
+  state,
+  allowDownload,
+}: {
+  state: Extract<ViewerState, { kind: 'ready' }>;
+  allowDownload: boolean;
+}) {
+  const { blob, meta } = state.file;
+  const downloadUrl = useMemo(() => URL.createObjectURL(blob), [blob]);
+  useEffect(() => () => URL.revokeObjectURL(downloadUrl), [downloadUrl]);
+
+  return (
+    <>
       <div className="mt-6 flex flex-wrap items-start justify-between gap-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{meta.name}</h1>
@@ -342,7 +448,7 @@ function Ready({
         <CheckIcon className="text-ok" />
         Received directly from the sender&apos;s device. It was never uploaded.
       </p>
-    </div>
+    </>
   );
 }
 

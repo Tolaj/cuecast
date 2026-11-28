@@ -7,18 +7,20 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChapterList, MarkerTrack } from './MarkerTrack';
 
 /**
- * Video with marker ticks and a chapter list. Owns the object URL for the blob and
- * revokes it on unmount so large recordings don't leak memory.
+ * Video with marker ticks and a chapter list. Plays either a finished blob (it owns that object URL
+ * and revokes it on unmount) or a live MediaSource URL that the caller owns (progressive playback).
  */
 export function Player({
   blob,
+  streamSrc,
   markers,
   durationMs,
   autoPlay = false,
   className,
   footer,
 }: {
-  blob: Blob;
+  blob?: Blob | undefined;
+  streamSrc?: string | undefined;
   markers: Marker[];
   durationMs: number;
   autoPlay?: boolean;
@@ -30,18 +32,19 @@ export function Player({
 
   useEffect(() => {
     const v = videoRef.current;
-    if (!v) return;
-    const url = URL.createObjectURL(blob);
-    fixDuration(v);
-    v.src = url;
+    if (!v || (!blob && !streamSrc)) return;
+    const owned = blob ? URL.createObjectURL(blob) : null;
+    // MSE already knows the duration; MediaRecorder blobs need the seek trick.
+    if (owned) fixDuration(v);
+    v.src = owned ?? streamSrc!;
     if (autoPlay) void v.play().catch(() => {});
     return () => {
       v.pause();
       v.removeAttribute('src');
       v.load();
-      URL.revokeObjectURL(url);
+      if (owned) URL.revokeObjectURL(owned);
     };
-  }, [blob, autoPlay]);
+  }, [blob, streamSrc, autoPlay]);
 
   const seek = (ms: number) => {
     const v = videoRef.current;
@@ -60,6 +63,7 @@ export function Player({
           controls
           playsInline
           data-testid="player"
+          data-streaming={streamSrc ? 'true' : undefined}
           className="aspect-video w-full bg-black"
           onTimeUpdate={(e) => setCurrentMs(e.currentTarget.currentTime * 1000)}
         />

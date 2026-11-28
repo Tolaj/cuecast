@@ -22,15 +22,41 @@ export interface StoredRecording {
 
 export type RecordingSummary = Omit<StoredRecording, 'blob'>;
 
+/**
+ * A recording in progress, written as it happens so a crashed or closed tab can be recovered.
+ * Removed once the finished recording is saved.
+ */
+export interface PendingSession {
+  id: string;
+  startedAt: number;
+  /** Last time a chunk or marker was written. */
+  updatedAt: number;
+  mime: string;
+  codecMime?: string | undefined;
+  title?: string | undefined;
+  markers: Marker[];
+  /** Recorded time so far (excludes pauses). */
+  elapsedMs: number;
+  chunkCount: number;
+}
+
+interface PendingChunk {
+  sessionId: string;
+  index: number;
+  blob: Blob;
+}
+
 interface CuecastDB extends DBSchema {
   recordings: {
     key: string;
     value: StoredRecording;
     indexes: { createdAt: number };
   };
+  pendingSessions: { key: string; value: PendingSession };
+  pendingChunks: { key: [string, number]; value: PendingChunk; indexes: { sessionId: string } };
 }
 
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export class RecordingStore {
   private dbp: Promise<IDBPDatabase<CuecastDB>> | null = null;
@@ -43,6 +69,14 @@ export class RecordingStore {
         if (!db.objectStoreNames.contains('recordings')) {
           const s = db.createObjectStore('recordings', { keyPath: 'id' });
           s.createIndex('createdAt', 'createdAt');
+        }
+        // v2: crash-safe recording.
+        if (!db.objectStoreNames.contains('pendingSessions')) {
+          db.createObjectStore('pendingSessions', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('pendingChunks')) {
+          const c = db.createObjectStore('pendingChunks', { keyPath: ['sessionId', 'index'] });
+          c.createIndex('sessionId', 'sessionId');
         }
       },
     });
@@ -82,6 +116,67 @@ export class RecordingStore {
 
   async delete(id: string): Promise<void> {
     await (await this.db()).delete('recordings', id);
+  }
+
+  // ---------- Crash-safe recording ----------
+
+  async beginPending(session: PendingSession): Promise<void> {
+    await (await this.db()).put('pendingSessions', session);
+  }
+
+  /** Writes one MediaRecorder timeslice and bumps the session's progress in one transaction. */
+  async putPendingChunk(
+    sessionId: string,
+    index: number,
+    blob: Blob,
+    progress: Pick<PendingSession, 'elapsedMs' | 'markers'>,
+  ): Promise<void> {
+    const db = await this.db();
+    const tx = db.transaction(['pendingChunks', 'pendingSessions'], 'readwrite');
+    await tx.objectStore('pendingChunks').put({ sessionId, index, blob });
+    const s = await tx.objectStore('pendingSessions').get(sessionId);
+    if (s) {
+      await tx.objectStore('pendingSessions').put({
+        ...s,
+        ...progress,
+        chunkCount: Math.max(s.chunkCount, index + 1),
+        updatedAt: Date.now(),
+      });
+    }
+    await tx.done;
+  }
+
+  async updatePending(id: string, patch: Partial<Omit<PendingSession, 'id'>>): Promise<void> {
+    const db = await this.db();
+    const tx = db.transaction('pendingSessions', 'readwrite');
+    const s = await tx.store.get(id);
+    if (s) await tx.store.put({ ...s, ...patch, id, updatedAt: Date.now() });
+    await tx.done;
+  }
+
+  async listPending(): Promise<PendingSession[]> {
+    return (await this.db()).getAll('pendingSessions');
+  }
+
+  /** Reassembles the chunks written so far, in order. */
+  async pendingBlob(id: string): Promise<Blob | null> {
+    const db = await this.db();
+    const s = await db.get('pendingSessions', id);
+    if (!s) return null;
+    const chunks = await db.getAllFromIndex('pendingChunks', 'sessionId', id);
+    chunks.sort((a, b) => a.index - b.index);
+    return new Blob(
+      chunks.map((c) => c.blob),
+      { type: s.mime },
+    );
+  }
+
+  async deletePending(id: string): Promise<void> {
+    const db = await this.db();
+    const tx = db.transaction(['pendingChunks', 'pendingSessions'], 'readwrite');
+    await tx.objectStore('pendingChunks').delete(IDBKeyRange.bound([id, 0], [id, Infinity]));
+    await tx.objectStore('pendingSessions').delete(id);
+    await tx.done;
   }
 
   close(): void {
