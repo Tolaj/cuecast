@@ -25,7 +25,7 @@ async function audit(page: Page, label: string) {
 
 test('home, empty library', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Show it once/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Record it yourself/ })).toBeVisible();
   await audit(page, 'home empty');
 });
 

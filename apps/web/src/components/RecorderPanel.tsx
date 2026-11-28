@@ -43,13 +43,12 @@ function IdlePanel({ recorder }: { recorder: RecorderApi }) {
     <div className="grid items-end gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-16">
       <div className="pb-2">
         <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">
-          Show it once.
-          <br />
-          Send it without uploading.
+          Record it yourself,
+          <span className="block text-accent">or have your agent do it.</span>
         </h1>
         <p className="mt-5 max-w-md text-[17px] leading-relaxed text-muted">
-          Your link plays the video straight from this browser. No upload, no waiting for it to
-          process, and it stops working the moment you revoke it.
+          Same recorder, two ways in: the button on the right, or one sentence to Claude Code or
+          Cursor. Either way, nothing is uploaded.
         </p>
         <OnThisComputer />
       </div>
