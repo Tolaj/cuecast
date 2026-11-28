@@ -182,6 +182,12 @@ describe('config', () => {
 });
 
 describe('config origins', () => {
+  it('trusts the hosted web app out of the box', async () => {
+    const cfg = await loadConfig({ CUECAST_HOME: home });
+    expect(cfg.webUrl).toBe('https://cuecast.swapniljadhav.com');
+    expect(cfg.allowedOrigins).toContain('https://cuecast.swapniljadhav.com');
+  });
+
   it('allows the configured web app and extension IDs', async () => {
     const cfg = await loadConfig({
       CUECAST_HOME: home,

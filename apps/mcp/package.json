@@ -24,7 +24,8 @@
     "build": "tsup",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepublishOnly": "tsup"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -37,5 +38,11 @@
     "@types/ws": "^8.18.2",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"
+  },
+  "homepage": "https://cuecast.swapniljadhav.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tolaj/cuecast.git",
+    "directory": "apps/mcp"
   }
 }

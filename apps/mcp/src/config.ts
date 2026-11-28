@@ -8,8 +8,12 @@ import { z } from 'zod';
 /** The Cuecast extension's fixed ID (from the public key in its manifest). */
 export const EXTENSION_ORIGIN = 'chrome-extension://bellaghpfgphillbcbooimdnhejkhghp';
 
-/** Origins allowed to connect when nothing else is configured: the web app and the extension. */
-export const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:3000', EXTENSION_ORIGIN];
+/** The hosted Cuecast web app. Self-hosters point CUECAST_WEB_URL at their own. */
+export const DEFAULT_WEB_URL = 'https://cuecast.swapniljadhav.com';
+const LOCAL_WEB_URL = 'http://localhost:3000';
+
+/** Origins that may always connect: the hosted web app, local development and the extension. */
+export const DEFAULT_ALLOWED_ORIGINS = [DEFAULT_WEB_URL, LOCAL_WEB_URL, EXTENSION_ORIGIN];
 
 const configSchema = z.object({
   pairingToken: pairingTokenSchema,
@@ -17,7 +21,7 @@ const configSchema = z.object({
   /** Exact Origin values allowed to connect: the Cuecast web app and the extension. */
   allowedOrigins: z.array(z.string().min(1)).default(DEFAULT_ALLOWED_ORIGINS),
   /** Public URL of the web app, used in instructions shown to the agent. */
-  webUrl: z.string().url().default('http://localhost:3000'),
+  webUrl: z.string().url().default(DEFAULT_WEB_URL),
 });
 export type CuecastConfig = z.infer<typeof configSchema>;
 
@@ -54,6 +58,10 @@ export async function loadConfig(
   }
   await chmod(path, 0o600).catch(() => {});
 
+  // Early versions saved localhost as the default; treat that as "not chosen".
+  const webUrl =
+    env.CUECAST_WEB_URL ?? (stored.webUrl === LOCAL_WEB_URL ? DEFAULT_WEB_URL : stored.webUrl);
+
   const extraOrigins = (env.CUECAST_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -64,15 +72,15 @@ export async function loadConfig(
     allowedOrigins: [
       ...new Set([
         ...stored.allowedOrigins,
-        EXTENSION_ORIGIN,
+        ...DEFAULT_ALLOWED_ORIGINS,
         // The Web Store build has its own ID; set CUECAST_EXTENSION_ID to allow it.
         ...(env.CUECAST_EXTENSION_ID ? [`chrome-extension://${env.CUECAST_EXTENSION_ID}`] : []),
         // Whatever web app the agent is told to use may always connect.
-        new URL(env.CUECAST_WEB_URL ?? stored.webUrl).origin,
+        new URL(webUrl).origin,
         ...extraOrigins,
       ]),
     ],
-    webUrl: env.CUECAST_WEB_URL ?? stored.webUrl,
+    webUrl,
     path,
   };
 }
