@@ -1,7 +1,7 @@
 'use client';
 
 import { formatBytes, type StoredRecording } from '@cuecast/core';
-import { Button, SearchIcon, Skeleton } from '@cuecast/ui';
+import { Button, SearchIcon, Skeleton, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useBridge } from '@/lib/bridge-client';
@@ -42,11 +42,13 @@ export function LibraryApp() {
         aria-label="Recorder"
         className="mx-auto flex max-w-[1248px] flex-wrap items-stretch gap-4 px-6 pt-8"
       >
-        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+        <div
+          className={cx('flex min-w-0 flex-col gap-4', live ? 'basis-full' : 'flex-[999_1_560px]')}
+        >
           {live ? (
             <>
               {recorder.agent && <AgentBanner agent={recorder.agent} />}
-              <div className="on-black rounded-[28px] bg-bg">
+              <div className="on-black">
                 <LiveRecorder recorder={recorder} />
               </div>
             </>
@@ -59,7 +61,7 @@ export function LibraryApp() {
             </>
           )}
         </div>
-        <Stats />
+        <Stats wide={live} />
       </section>
 
       {/* Out of reach while recording, so nothing gets deleted by accident. */}
@@ -115,7 +117,7 @@ function AskAgent() {
   );
 }
 
-function Stats() {
+function Stats({ wide = false }: { wide?: boolean }) {
   const { loaded, recordings } = useLibrary();
   const { links, statuses } = useSender();
   const watching = Object.values(statuses).reduce((n, s) => n + s.sending, 0);
@@ -131,7 +133,10 @@ function Stats() {
     <ul
       aria-label="Right now"
       data-testid="live-strip"
-      className="on-black grid flex-[1_1_420px] grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line"
+      className={cx(
+        'on-black grid flex-[1_1_420px] grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line',
+        wide && 'sm:grid-cols-4',
+      )}
     >
       {stats.map((s) => (
         <li key={s.label} className="flex flex-col justify-end bg-bg px-6 py-5">
