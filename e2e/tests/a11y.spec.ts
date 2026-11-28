@@ -70,7 +70,7 @@ test('dashboard and settings, signed in', async ({ browser }) => {
   await expect(page.getByTestId('links-table')).toBeVisible();
   await audit(page, 'dashboard');
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'AI agents (MCP)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your AI agent' })).toBeVisible();
   await audit(page, 'settings');
   await page.context().close();
 });
