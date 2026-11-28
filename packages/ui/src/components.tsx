@@ -12,7 +12,7 @@ const VARIANTS: Record<Variant, string> = {
   ink: 'bg-ink text-bg hover:opacity-85 font-medium',
   secondary: 'bg-raised text-ink hover:bg-line font-medium',
   ghost: 'text-muted hover:bg-raised hover:text-ink font-medium',
-  danger: 'bg-danger/10 text-danger hover:bg-danger/15 font-medium',
+  danger: 'text-danger ring-1 ring-inset ring-danger/35 hover:bg-danger/10 font-medium',
 };
 
 const SIZES: Record<Size, string> = {

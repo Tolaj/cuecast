@@ -19,7 +19,7 @@ async function openCaptureTarget(page: Page) {
 /** Records ~3 s of the capture target through the real UI and returns the recording id. */
 async function recordClip(app: Page): Promise<string> {
   await app.getByRole('button', { name: 'Start recording' }).click();
-  await expect(app.getByText('REC', { exact: true })).toBeVisible();
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
   await app.waitForTimeout(1200);
   await app.getByRole('button', { name: /Add marker/ }).click();
   await app.waitForTimeout(1800);
@@ -98,7 +98,7 @@ test('a recording interrupted by a closed tab can be recovered', async ({ browse
   const app = await ctx.newPage();
   await app.goto('/');
   await app.getByRole('button', { name: 'Start recording' }).click();
-  await expect(app.getByText('REC', { exact: true })).toBeVisible();
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
   await app.waitForTimeout(1500);
   await app.getByRole('button', { name: /Add marker/ }).click();
   await app.waitForTimeout(2500);
