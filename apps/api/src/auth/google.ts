@@ -13,7 +13,7 @@ export class GoogleIdTokenVerifier implements GoogleVerifier {
 
   async verify(idToken: string): Promise<GoogleProfile> {
     if (!this.audiences.length)
-      throw new Error('Google sign-in is not configured (GOOGLE_CLIENT_IDS)');
+      throw new Error('Google sign-in is not configured (GOOGLE_CLIENT_ID)');
     // Checks signature, expiry, issuer and that the token was minted for one of our client IDs.
     const ticket = await this.client.verifyIdToken({ idToken, audience: this.audiences });
     const p = ticket.getPayload();

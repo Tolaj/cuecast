@@ -22,6 +22,8 @@ const securityHeaders = [
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // GOOGLE_CLIENT_ID is shared with the API and the extension; the browser needs it too.
+  env: { NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? '' },
   transpilePackages: ['@cuecast/core', '@cuecast/protocol', '@cuecast/ui'],
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];

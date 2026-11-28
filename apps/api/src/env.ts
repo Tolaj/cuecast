@@ -45,7 +45,9 @@ const envSchema = z
 
     /** HS256 secret for access tokens. */
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
-    /** OAuth client IDs whose Google ID tokens we accept (web, extension). */
+    /** Google OAuth client ID shared by the web app and the extension. */
+    GOOGLE_CLIENT_ID: z.string().default(''),
+    /** More client IDs to accept, comma-separated (e.g. a separate extension client). */
     GOOGLE_CLIENT_IDS: csv,
 
     /** Path prefix the browser uses to reach the API. "/api" when proxied through the web app. */
@@ -77,7 +79,11 @@ const envSchema = z
     /** Enables POST /auth/test-login. Never allowed in production. */
     AUTH_TEST_LOGIN: bool,
   })
-  .transform((e) => ({ ...e, ALLOWED_ORIGINS: [new URL(e.WEB_ORIGIN).origin, ...e.EXTRA_ORIGINS] }))
+  .transform((e) => ({
+    ...e,
+    GOOGLE_CLIENT_IDS: [...new Set([e.GOOGLE_CLIENT_ID, ...e.GOOGLE_CLIENT_IDS].filter(Boolean))],
+    ALLOWED_ORIGINS: [new URL(e.WEB_ORIGIN).origin, ...e.EXTRA_ORIGINS],
+  }))
   .superRefine((e, ctx) => {
     if (e.NODE_ENV === 'production' && e.AUTH_TEST_LOGIN) {
       ctx.addIssue({

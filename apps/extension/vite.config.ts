@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 /**
  * The manifest's `key` pins the unpacked extension's ID for development. The Chrome Web Store
@@ -25,11 +25,19 @@ function storeManifest(): Plugin {
 // Entry points: the background service worker, the offscreen document (recording, sharing and
 // the MCP bridge live here because service workers can't run MediaRecorder or WebRTC), and the
 // pages (popup, library, one-time microphone permission). The worker must keep a fixed name because the manifest points at it.
-export default defineConfig({
+const repoRoot = resolve(__dirname, '../..');
+
+export default defineConfig(({ mode }) => ({
   root: resolve(__dirname, 'src'),
   publicDir: resolve(__dirname, 'public'),
   // One .env for the whole repo, at the root.
-  envDir: resolve(__dirname, '../..'),
+  envDir: repoRoot,
+  // GOOGLE_CLIENT_ID is shared with the web app and the API.
+  define: {
+    'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(
+      process.env.GOOGLE_CLIENT_ID ?? loadEnv(mode, repoRoot, '').GOOGLE_CLIENT_ID ?? '',
+    ),
+  },
   plugins: [react(), tailwindcss(), storeManifest()],
   build: {
     outDir: resolve(__dirname, 'dist'),
@@ -52,4 +60,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
