@@ -1,6 +1,9 @@
 node_modules/
 .pnpm-store/
 dist/
+dist-store/
+*.zip
+*.tgz
 build/
 .next/
 out/

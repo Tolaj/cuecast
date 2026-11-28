@@ -4,6 +4,10 @@ import react from '@vitejs/plugin-react';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
+/** The Chrome Web Store package: its own folder, so `pnpm dev` never overwrites it. */
+const STORE_BUILD = process.env.CUECAST_STORE_BUILD === '1';
+const OUT_DIR = STORE_BUILD ? 'dist-store' : 'dist';
+
 /**
  * The manifest's `key` pins the unpacked extension's ID for development. The Chrome Web Store
  * assigns its own ID and rejects uploads with a key, so store builds drop it.
@@ -13,8 +17,8 @@ function storeManifest(): Plugin {
     name: 'cuecast-store-manifest',
     apply: 'build',
     closeBundle() {
-      if (process.env.CUECAST_STORE_BUILD !== '1') return;
-      const path = resolve(__dirname, 'dist/manifest.json');
+      if (!STORE_BUILD) return;
+      const path = resolve(__dirname, OUT_DIR, 'manifest.json');
       const manifest = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
       delete manifest.key;
       writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -40,9 +44,9 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [react(), tailwindcss(), storeManifest()],
   build: {
-    outDir: resolve(__dirname, 'dist'),
+    outDir: resolve(__dirname, OUT_DIR),
     emptyOutDir: true,
-    sourcemap: true,
+    sourcemap: !STORE_BUILD,
     target: 'chrome116',
     // Extension pages load modules directly; no polyfill needed.
     modulePreload: { polyfill: false },
