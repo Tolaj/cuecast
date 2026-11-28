@@ -284,9 +284,9 @@ function LinkRow({ link }: { link: ShareLink }) {
             >
               Copy link
             </Button>
-            <Button
-              size="sm"
-              className="w-8 px-0"
+            <button
+              type="button"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-raised text-ink transition hover:bg-line"
               aria-label={`More actions for ${link.title}`}
               aria-haspopup="menu"
               aria-expanded={menu}
@@ -294,7 +294,7 @@ function LinkRow({ link }: { link: ShareLink }) {
               onClick={() => setMenu((m) => !m)}
             >
               <MoreIcon width={20} height={20} />
-            </Button>
+            </button>
           </div>
         )}
         {menu && <RowMenu link={link} anchor={moreRef} onClose={() => setMenu(false)} act={act} />}
