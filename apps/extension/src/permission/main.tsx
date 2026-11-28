@@ -37,7 +37,7 @@ function Permission() {
 
   return (
     <main className="grid min-h-screen place-items-center bg-bg p-6 text-ink">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-8 shadow-lg shadow-black/5">
+      <div className="w-full max-w-md rounded-[28px] bg-surface p-8 shadow-[0_32px_80px_-24px_rgb(30_15_5/0.35)]">
         <Logo height={28} />
         {phase === 'asking' && (
           <>

@@ -61,32 +61,30 @@ function Library() {
   return (
     <>
       <SkipLink />
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-4 px-6">
+      <header>
+        <div className="mx-auto flex h-[72px] max-w-[1180px] items-center gap-4 px-6">
           <Logo height={30} />
-          <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-medium text-muted">
-            Extension
-          </span>
+          <span className="text-[13px] font-medium text-muted">Extension</span>
           <div className="ml-auto flex items-center gap-3">
-            <span className="hidden items-center gap-2 rounded-full border border-line px-3 py-1 text-xs text-muted sm:inline-flex">
+            {state.bridge !== 'unpaired' && (
               <span
                 className={cx(
-                  'h-1.5 w-1.5 rounded-full',
-                  state.bridge === 'connected' ? 'bg-ok' : 'bg-faint',
+                  'hidden text-[13px] font-medium sm:inline',
+                  state.bridge === 'connected' ? 'text-ok' : 'text-muted',
                 )}
-              />
-              Agent bridge ·{' '}
-              {state.bridge === 'unpaired'
-                ? 'not paired'
-                : state.bridge === 'unreachable'
-                  ? 'agent not running'
-                  : state.bridge}
-            </span>
+              >
+                {state.bridge === 'connected'
+                  ? 'Agent connected'
+                  : state.bridge === 'bad-token'
+                    ? 'Pair your agent again'
+                    : 'Agent offline'}
+              </span>
+            )}
             <a
               href={WEB_ORIGIN}
               target="_blank"
               rel="noreferrer"
-              className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink"
+              className="inline-flex h-10 items-center rounded-full bg-raised px-5 text-sm font-medium hover:bg-line"
             >
               Open Cuecast web
             </a>
@@ -122,7 +120,9 @@ function Library() {
 
         <div className="mt-8 flex flex-wrap items-end justify-between gap-6">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Recordings in the extension</h1>
+            <h1 className="text-[40px] font-semibold leading-[1.05]">
+              Recordings in the extension
+            </h1>
             <p className="mt-1 max-w-2xl text-sm text-muted">
               Stored by the Cuecast extension in this browser profile. Recordings you made on the
               Cuecast website stay there. To move one between them, use Export file.
@@ -134,7 +134,7 @@ function Library() {
                 value={Math.max((usage.usage / (usage.quota || 1)) * 100, 1)}
                 label="Storage used"
               />
-              <p className="mt-2 font-mono text-xs text-muted">
+              <p className="mt-2 text-[13px] tabular-nums text-muted">
                 {formatBytes(usage.usage)} of {formatBytes(usage.quota)} available
               </p>
             </div>
@@ -148,7 +148,7 @@ function Library() {
             ))}
           </div>
         ) : recordings.length === 0 ? (
-          <section className="mt-10 rounded-card border border-dashed border-line p-10 text-center">
+          <section className="mt-12 border-t border-line pt-10">
             <p className="text-sm font-medium">No recordings in the extension yet</p>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted">
               Click the Cuecast icon in the toolbar and choose Record this tab.
@@ -180,7 +180,7 @@ function Library() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-line bg-surface px-4 py-2 text-sm shadow-lg"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-ink px-5 py-2 text-sm text-bg shadow-[0_16px_40px_-12px_rgb(40_20_10/0.45)]"
         >
           {toast}
         </div>
@@ -225,28 +225,23 @@ function RecordingCard({
   };
 
   return (
-    <article
-      className={cx(
-        'overflow-hidden rounded-card border border-line bg-surface',
-        sharing && 'ring-1 ring-ok/30',
-      )}
-      data-testid="recording-card"
-    >
+    <article className="group" data-testid="recording-card">
       <button
         type="button"
         onClick={onPlay}
         aria-label={`Play ${rec.name}`}
         className={cx(
-          'relative block aspect-video w-full overflow-hidden',
+          'relative block aspect-video w-full overflow-hidden rounded-[18px] bg-raised',
           !thumb && 'thumb-placeholder',
+          sharing && 'ring-2 ring-ok ring-offset-2 ring-offset-bg',
         )}
       >
         {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
-        <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white">
+        <span className="absolute bottom-2.5 right-2.5 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium tabular-nums text-white">
           {formatDuration(rec.durationMs)}
         </span>
         {rec.markers.length > 0 && (
-          <span className="absolute left-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] text-white">
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium text-white">
             {rec.markers.length} {rec.markers.length === 1 ? 'marker' : 'markers'}
           </span>
         )}
@@ -265,13 +260,13 @@ function RecordingCard({
           aria-label="Recording name"
           className="-mx-1 w-full rounded-md bg-transparent px-1 text-[15px] font-medium"
         />
-        <p className="mt-1 font-mono text-xs text-faint">
+        <p className="mt-0.5 text-[13px] tabular-nums text-faint">
           {formatBytes(rec.size)} · {extFor(rec.mime).toUpperCase()} ·{' '}
           {new Date(rec.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
         </p>
 
         {link && sharing && (
-          <div className="mt-4 rounded-ctl border border-line bg-raised/60 p-3">
+          <div className="mt-3 rounded-2xl bg-surface p-3">
             <div className="flex items-center gap-2 text-xs">
               <Chip tone={link.online ? 'ok' : 'neutral'}>
                 {link.online ? 'Online' : 'Connecting…'}
@@ -284,7 +279,7 @@ function RecordingCard({
                 value={link.url}
                 aria-label="Share link"
                 onFocus={(e) => e.currentTarget.select()}
-                className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 font-mono text-xs"
+                className="min-w-0 flex-1 rounded-full bg-raised px-3 py-1.5 text-xs"
               />
               <Button
                 size="sm"
@@ -386,7 +381,7 @@ function Recovery({ onRecovered }: { onRecovered: () => void }) {
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-start gap-4 rounded-card border border-warn/40 bg-warn-soft px-5 py-4"
+      className="flex flex-wrap items-start gap-4 rounded-[22px] bg-warn-soft px-6 py-5"
     >
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">We found an unfinished recording</p>
@@ -461,7 +456,7 @@ function PlayerDialog({ rec, onClose }: { rec: StoredRecording; onClose: () => v
       ref={ref}
       onClose={onClose}
       aria-labelledby="player-title"
-      className="m-auto w-[min(960px,calc(100vw-48px))] max-w-none overflow-hidden rounded-card border border-line bg-surface p-0 text-ink backdrop:bg-black/50"
+      className="m-auto w-[min(960px,calc(100vw-48px))] max-w-none overflow-hidden rounded-[28px] bg-surface p-0 text-ink shadow-[0_32px_80px_-24px_rgb(30_15_5/0.45)] backdrop:bg-black/60"
     >
       <div className="flex items-center gap-3 border-b border-line px-5 py-3">
         <h2 id="player-title" className="truncate text-[15px] font-semibold">
@@ -489,7 +484,7 @@ function PlayerDialog({ rec, onClose }: { rec: StoredRecording; onClose: () => v
                 }}
                 className="flex w-full gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-raised"
               >
-                <span className="w-10 shrink-0 font-mono text-xs leading-5 text-muted">
+                <span className="w-10 shrink-0 text-xs leading-5 tabular-nums text-muted">
                   {formatDuration(m.atMs)}
                 </span>
                 {m.label}

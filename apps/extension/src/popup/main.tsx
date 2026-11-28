@@ -51,17 +51,17 @@ function Popup() {
 
   return (
     <div className="w-[360px] bg-surface text-ink">
-      <header className="flex items-center justify-between border-b border-line px-4 py-3">
+      <header className="flex items-center justify-between px-4 pb-2 pt-4">
         <Logo height={24} />
         {live ? (
-          <span className="inline-flex items-center gap-2 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold tracking-wider text-accent">
+          <span className="inline-flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
             <span
               className={cx(
                 'h-2 w-2 rounded-full bg-accent',
                 state.recording === 'recording' && 'animate-rec-pulse',
               )}
             />
-            {state.recording === 'paused' ? 'PAUSED' : 'REC'}
+            {state.recording === 'paused' ? 'Paused' : 'Recording'}
           </span>
         ) : auth.user ? (
           <button
@@ -165,11 +165,11 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
         Window or screen…
       </Button>
       <div className="flex gap-2 text-xs">
-        <label className="flex flex-1 items-center gap-2 rounded-lg border border-line px-3 py-2">
+        <label className="flex flex-1 items-center gap-2 rounded-2xl bg-raised px-3 py-2.5">
           <Switch checked={audio} onChange={setAudio} label="Tab and system audio" />
           Tab audio
         </label>
-        <label className="flex flex-1 items-center gap-2 rounded-lg border border-line px-3 py-2">
+        <label className="flex flex-1 items-center gap-2 rounded-2xl bg-raised px-3 py-2.5">
           <Switch checked={mic} onChange={(on) => void toggleMic(on)} label="Microphone" />
           Microphone
         </label>
@@ -209,7 +209,7 @@ function Live({
           You can pause or stop it any time.
         </p>
       )}
-      <div className="font-mono text-[44px] font-medium leading-none tracking-tight tabular-nums">
+      <div className="font-display text-[56px] font-medium leading-none tracking-[-0.04em] tabular-nums">
         {formatDuration(state.elapsedMs)}
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -235,7 +235,7 @@ function Live({
       </Button>
       {state.markers.length > 0 && (
         <div>
-          <h2 className="text-xs font-medium uppercase tracking-wider text-faint">
+          <h2 className="font-display text-[15px] font-semibold">
             Markers · {state.markers.length}
           </h2>
           <ol className="mt-2 space-y-0.5 text-sm" aria-live="polite">
@@ -247,7 +247,7 @@ function Live({
                   i === arr.length - 1 && 'bg-accent-soft',
                 )}
               >
-                <span className="w-10 shrink-0 font-mono text-xs leading-5 text-muted">
+                <span className="w-10 shrink-0 text-xs leading-5 tabular-nums text-muted">
                   {formatDuration(m.atMs)}
                 </span>
                 {m.label}
@@ -266,7 +266,7 @@ function Pairing({ state }: { state: ExtState }) {
   if (state.bridge !== 'unpaired' && state.bridge !== 'bad-token') return null;
   return (
     <form
-      className="rounded-ctl border border-line p-3"
+      className="rounded-2xl bg-raised p-3"
       onSubmit={async (e) => {
         e.preventDefault();
         try {
@@ -295,7 +295,7 @@ function Pairing({ state }: { state: ExtState }) {
           spellCheck={false}
           autoComplete="off"
           placeholder="cc_pair_…"
-          className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 font-mono text-xs placeholder:text-faint"
+          className="min-w-0 flex-1 rounded-full bg-surface px-3 py-1.5 font-mono text-xs placeholder:text-faint"
         />
         <Button type="submit" variant="ink" size="sm">
           Pair
@@ -318,7 +318,7 @@ function Recent() {
   return (
     <div>
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-faint">Recent</h2>
+        <h2 className="font-display text-[15px] font-semibold">Recent</h2>
         <button
           type="button"
           onClick={openLibrary}
@@ -353,7 +353,7 @@ function RecentItem(props: { name: string; durationMs: number; size: number; thu
       >
         <span
           className={cx(
-            'aspect-video w-16 shrink-0 overflow-hidden rounded border border-line',
+            'aspect-video w-16 shrink-0 overflow-hidden rounded-lg bg-raised',
             !thumb && 'thumb-placeholder',
           )}
         >
@@ -361,7 +361,7 @@ function RecentItem(props: { name: string; durationMs: number; size: number; thu
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{props.name}</span>
-          <span className="font-mono text-[11px] text-faint">
+          <span className="text-[11px] tabular-nums text-faint">
             {formatDuration(props.durationMs)} · {formatBytes(props.size)}
           </span>
         </span>

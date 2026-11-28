@@ -5,10 +5,12 @@
 @source '../../../../packages/ui/src';
 @source '..';
 
-/* Self-hosted would add 300 KB to the extension; the system stack is close to Inter. */
+/* Same typefaces as the web app, bundled (about 40 KB, latin only). */
+@import '@fontsource-variable/funnel-sans/wght.css';
+@import '@fontsource-variable/funnel-display/wght.css';
 :root {
-  --font-inter: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-jetbrains-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-body: 'Funnel Sans Variable';
+  --font-heading: 'Funnel Display Variable';
 }
 body {
   font-family: var(--font-sans);
