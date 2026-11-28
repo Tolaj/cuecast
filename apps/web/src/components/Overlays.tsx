@@ -1,6 +1,6 @@
 'use client';
 
-import { StatusDot } from '@cuecast/ui';
+import { cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useEffect } from 'react';
 import { useSender } from '@/lib/sender';
@@ -22,18 +22,17 @@ export function SharingIndicator({ recording }: { recording: boolean }) {
   return (
     <div
       role="status"
-      className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line bg-surface text-ink py-2 pl-4 pr-2 text-sm shadow-lg shadow-black/5"
+      className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-full bg-ink py-2 pl-5 pr-2 text-sm text-bg shadow-[0_16px_40px_-12px_rgb(40_20_10/0.45)]"
     >
-      <StatusDot tone="ok" pulse />
       <span>
         <span className="font-medium">
           Sharing {count} {count === 1 ? 'link' : 'links'}.
         </span>{' '}
-        <span className="text-muted">Keep a Cuecast tab open so viewers can receive them.</span>
+        <span className="opacity-70">Keep this tab open so viewers can watch.</span>
       </span>
       <Link
         href="/dashboard"
-        className="rounded-full px-3 py-1 text-xs font-medium text-muted hover:bg-raised hover:text-ink"
+        className="rounded-full bg-bg/15 px-3.5 py-1.5 text-xs font-medium hover:bg-bg/25"
       >
         Manage
       </Link>
@@ -52,14 +51,20 @@ export function Toasts() {
         <div
           key={t.id}
           role={t.tone === 'error' ? 'alert' : 'status'}
-          className="pointer-events-auto flex max-w-sm items-center gap-3 rounded-full border border-line bg-surface text-ink py-2 pl-4 pr-2 text-sm shadow-lg shadow-black/5"
+          className={cx(
+            'pointer-events-auto flex max-w-sm items-center gap-3 rounded-full py-2 pl-5 pr-2 text-sm shadow-[0_16px_40px_-12px_rgb(40_20_10/0.45)]',
+            t.tone === 'error'
+              ? 'bg-danger text-bg'
+              : t.tone === 'warn'
+                ? 'bg-warn text-bg'
+                : 'bg-ink text-bg',
+          )}
         >
-          <StatusDot tone={t.tone === 'error' ? 'danger' : t.tone === 'warn' ? 'warn' : 'ok'} />
           <span>{t.text}</span>
           <button
             type="button"
             onClick={() => dismissToast(t.id)}
-            className="rounded-full px-2.5 py-1 text-xs font-medium text-muted hover:bg-raised hover:text-ink"
+            className="rounded-full px-2.5 py-1 text-xs font-medium opacity-70 hover:opacity-100"
           >
             Dismiss
           </button>

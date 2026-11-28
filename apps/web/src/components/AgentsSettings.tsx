@@ -1,7 +1,7 @@
 'use client';
 
 import { BRIDGE_DEFAULT_PORT } from '@cuecast/protocol';
-import { Button, Card, Chip, cx } from '@cuecast/ui';
+import { Button, Chip, cx } from '@cuecast/ui';
 import { useState } from 'react';
 import { pair, unpair, useBridge, type BridgeStatus } from '@/lib/bridge-client';
 import { toast } from '@/lib/toast';
@@ -59,11 +59,11 @@ export function AgentsSettings() {
   };
 
   return (
-    <Card className="scroll-mt-24 p-6">
+    <div className="scroll-mt-24 border-t border-line pt-8">
       <section id="agents" aria-labelledby="agents-title">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 id="agents-title" className="text-base font-semibold">
+            <h2 id="agents-title" className="text-xl font-semibold">
               AI agents (MCP)
             </h2>
             <p className="mt-1 max-w-xl text-sm text-muted">
@@ -79,10 +79,7 @@ export function AgentsSettings() {
 
         <ol className="mt-6 space-y-6">
           <Step n={1} title="Add the server to your agent">
-            <div
-              className="mt-3 inline-flex rounded-lg border border-line bg-raised p-0.5 text-xs"
-              role="tablist"
-            >
+            <div className="mt-3 inline-flex rounded-full bg-raised p-1 text-xs" role="tablist">
               {CLIENTS.map((c) => (
                 <button
                   key={c.id}
@@ -99,7 +96,7 @@ export function AgentsSettings() {
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex items-start gap-3 rounded-ctl bg-stone-900 px-4 py-3 font-mono text-sm text-stone-100">
+            <div className="mt-3 flex items-start gap-3 rounded-2xl bg-[rgb(28_24_20)] px-4 py-3 font-mono text-[13px] text-[rgb(240_234_226)]">
               {client.kind === 'shell' && <span className="select-none text-stone-500">$</span>}
               <pre className="flex-1 overflow-x-auto whitespace-pre">{client.body}</pre>
               <button
@@ -117,7 +114,8 @@ export function AgentsSettings() {
             {bridge.pairing && bridge.status !== 'bad-token' ? (
               <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted">
                 <span>
-                  Paired on port <span className="font-mono text-ink">{bridge.pairing.port}</span>.{' '}
+                  Paired on port{' '}
+                  <span className="tabular-nums text-ink">{bridge.pairing.port}</span>.{' '}
                   {bridge.status === 'unreachable' &&
                     'Start your agent and this connects on its own.'}
                 </span>
@@ -159,7 +157,7 @@ export function AgentsSettings() {
                     autoComplete="off"
                     spellCheck={false}
                     placeholder="cc_pair_…"
-                    className="w-80 max-w-full rounded-ctl border border-line bg-surface px-3 py-2.5 font-mono text-sm placeholder:text-faint"
+                    className="w-80 max-w-full rounded-full bg-raised px-4 py-2.5 font-mono text-sm placeholder:text-faint"
                   />
                   <label className="sr-only" htmlFor="pairing-port">
                     Port
@@ -170,7 +168,7 @@ export function AgentsSettings() {
                     onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))}
                     inputMode="numeric"
                     title="Bridge port"
-                    className="w-24 rounded-ctl border border-line bg-surface px-3 py-2.5 font-mono text-sm"
+                    className="w-24 rounded-full bg-raised px-4 py-2.5 text-sm tabular-nums"
                   />
                   <Button type="submit" variant="ink">
                     Pair this browser
@@ -197,7 +195,7 @@ export function AgentsSettings() {
           </Step>
         </ol>
       </section>
-    </Card>
+    </div>
   );
 }
 
@@ -216,8 +214,8 @@ function Step({
     <li className="flex gap-4">
       <span
         className={cx(
-          'grid h-6 w-6 shrink-0 place-items-center rounded-full font-mono text-xs',
-          muted ? 'border border-line text-muted' : 'bg-ink text-bg',
+          'grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums',
+          muted ? 'bg-raised text-muted' : 'bg-ink text-bg',
         )}
       >
         {n}

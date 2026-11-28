@@ -51,14 +51,14 @@ export function ShareDialog({
   return (
     <Modal onClose={onClose} labelledBy="share-title" className="w-[480px]">
       <div className="flex gap-4 border-b border-line p-6">
-        <div className="thumb-placeholder aspect-video w-28 shrink-0 overflow-hidden rounded-lg border border-line">
+        <div className="thumb-placeholder aspect-video w-28 shrink-0 overflow-hidden rounded-xl">
           {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
         </div>
         <div className="min-w-0">
           <h2 id="share-title" className="truncate text-[15px] font-semibold">
             {recording.name}
           </h2>
-          <p className="mt-1 font-mono text-xs text-faint">
+          <p className="mt-1 text-xs tabular-nums text-faint">
             {formatDuration(recording.durationMs)} · {formatBytes(recording.size)}
             {recording.markers.length ? ` · ${recording.markers.length} chapters` : ''}
           </p>
@@ -98,7 +98,7 @@ export function ShareDialog({
                   readOnly
                   value={live.url}
                   onFocus={(e) => e.currentTarget.select()}
-                  className="min-w-0 flex-1 rounded-ctl border border-line bg-raised px-3 py-2.5 font-mono text-sm"
+                  className="min-w-0 flex-1 rounded-full bg-raised px-4 py-2.5 text-sm"
                 />
                 <Button
                   variant="ink"
@@ -112,7 +112,7 @@ export function ShareDialog({
               </div>
             </div>
 
-            <div className="divide-y divide-line rounded-ctl border border-line">
+            <div className="divide-y divide-line rounded-2xl bg-raised/60 px-1">
               <Row
                 title="Keep sharing"
                 hint="Host this link whenever any Cuecast tab is open"
@@ -154,7 +154,7 @@ export function ShareDialog({
                           : null,
                       });
                     }}
-                    className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm"
+                    className="rounded-full bg-surface px-3 py-1.5 text-sm"
                   >
                     <option value="" disabled>
                       {live.expiresAt ? 'Change…' : 'Never'}
@@ -169,7 +169,7 @@ export function ShareDialog({
               />
             </div>
 
-            <p className="flex gap-2.5 rounded-ctl bg-warn-soft px-4 py-3 text-xs leading-relaxed">
+            <p className="flex gap-2.5 rounded-2xl bg-warn-soft px-4 py-3 text-xs leading-relaxed text-warn">
               <AlertIcon className="mt-px shrink-0 text-warn" />
               Viewers receive the video directly from this browser, so the link works only while
               Cuecast is open here.

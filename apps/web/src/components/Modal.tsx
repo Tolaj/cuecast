@@ -27,7 +27,7 @@ export function Modal({
       onClose={onClose}
       onClick={(e) => e.target === ref.current && ref.current?.close()}
       className={cx(
-        'm-auto max-w-[calc(100vw-32px)] rounded-card border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/50',
+        'm-auto max-w-[calc(100vw-32px)] rounded-[28px] bg-surface p-0 text-ink shadow-[0_32px_80px_-24px_rgb(30_15_5/0.45)] backdrop:bg-black/45 backdrop:backdrop-blur-[2px]',
         className,
       )}
     >

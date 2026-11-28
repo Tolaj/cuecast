@@ -1,7 +1,7 @@
 'use client';
 
 import { formatBytes, getStorageUsage, type StorageUsage } from '@cuecast/core';
-import { Button, Card, ProgressBar, Spinner } from '@cuecast/ui';
+import { Button, ProgressBar, Spinner } from '@cuecast/ui';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { deleteAccount, signOut, useSession } from '@/lib/session';
@@ -16,9 +16,9 @@ export function Settings() {
       <main
         id="main"
         tabIndex={-1}
-        className="outline-none mx-auto max-w-[760px] space-y-6 px-6 pb-28 pt-10"
+        className="outline-none mx-auto max-w-[760px] space-y-14 px-6 pb-28 pt-14 sm:pt-20"
       >
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">Settings</h1>
         <AccountSection />
         <AgentsSettings />
         <StorageSection />
@@ -33,8 +33,8 @@ function AccountSection() {
   const router = useRouter();
   const [signingIn, setSigningIn] = useState(false);
   return (
-    <Card className="p-6">
-      <h2 className="text-base font-semibold">Account</h2>
+    <section className="border-t border-line pt-8">
+      <h2 className="text-xl font-semibold">Account</h2>
       {session.status === 'loading' ? (
         <p className="mt-4 flex items-center gap-2 text-sm text-muted">
           <Spinner /> Loading…
@@ -51,7 +51,7 @@ function AccountSection() {
         </div>
       ) : (
         <div className="mt-5 flex items-center gap-4">
-          <div className="grid h-12 w-12 place-items-center rounded-full bg-raised font-semibold">
+          <div className="grid h-12 w-12 place-items-center rounded-full bg-ink font-semibold text-bg">
             {session.user.name.slice(0, 1).toUpperCase()}
           </div>
           <div className="min-w-0 flex-1">
@@ -69,7 +69,7 @@ function AccountSection() {
         </div>
       )}
       {signingIn && <SignInDialog onClose={() => setSigningIn(false)} />}
-    </Card>
+    </section>
   );
 }
 
@@ -77,8 +77,8 @@ function StorageSection() {
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   useEffect(() => void getStorageUsage().then(setUsage), []);
   return (
-    <Card className="p-6">
-      <h2 className="text-base font-semibold">Storage</h2>
+    <section className="border-t border-line pt-8">
+      <h2 className="text-xl font-semibold">Storage</h2>
       {usage ? (
         <>
           <div className="mt-4">
@@ -88,7 +88,7 @@ function StorageSection() {
             />
           </div>
           <div className="mt-2.5 flex flex-wrap justify-between gap-2 text-sm">
-            <span className="font-mono text-muted">
+            <span className="tabular-nums text-muted">
               {formatBytes(usage.usage)} of {formatBytes(usage.quota)} available
             </span>
             <span className="text-xs font-medium text-muted">
@@ -103,7 +103,7 @@ function StorageSection() {
         Recordings live in this browser only. Recordings made in the Chrome extension are stored
         there. Download a recording to move it.
       </p>
-    </Card>
+    </section>
   );
 }
 
@@ -113,8 +113,8 @@ function DangerSection() {
   const [busy, setBusy] = useState(false);
   if (session.status !== 'signed-in') return null;
   return (
-    <Card className="border-danger/30 p-6">
-      <h2 className="text-base font-semibold text-danger">Delete account</h2>
+    <section className="border-t border-line pt-8">
+      <h2 className="text-xl font-semibold text-danger">Delete account</h2>
       <p className="mt-1 text-sm text-muted">
         Deletes your account, every share link and its view history. Recordings in this browser stay
         here. This can&apos;t be undone.
@@ -142,6 +142,6 @@ function DangerSection() {
       >
         Delete account…
       </Button>
-    </Card>
+    </section>
   );
 }

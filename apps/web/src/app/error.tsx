@@ -17,7 +17,7 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
       tabIndex={-1}
       className="mx-auto max-w-[560px] px-6 py-24 text-center outline-none"
     >
-      <h1 className="text-2xl font-semibold tracking-tight">Something went wrong</h1>
+      <h1 className="text-[40px] font-semibold leading-[1.05]">Something went wrong</h1>
       <p className="mt-2 text-sm text-muted">
         This page hit an error. Your recordings are safe: they&apos;re stored in this browser, not
         on this page.
@@ -28,7 +28,7 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
         </Button>
         <Link
           href="/"
-          className="rounded-ctl border border-line px-4 py-2 text-sm font-medium hover:bg-raised"
+          className="inline-flex h-10 items-center rounded-full bg-raised px-5 text-sm font-medium hover:bg-line"
         >
           Go to Cuecast
         </Link>

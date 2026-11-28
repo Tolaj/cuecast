@@ -91,7 +91,7 @@ export function SignInDialog({
   return (
     <Modal onClose={onClose} labelledBy="signin-title" className="w-[420px]">
       <div className="p-7">
-        <h2 id="signin-title" className="text-lg font-semibold tracking-tight">
+        <h2 id="signin-title" className="text-2xl font-semibold">
           Sign in to share
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -143,7 +143,7 @@ function TestLogin({ onDone, onError }: { onDone: () => void; onError: (m: strin
   const [email, setEmail] = useState('dev@example.com');
   return (
     <form
-      className="mt-4 rounded-ctl border border-dashed border-line p-3"
+      className="mt-4 rounded-2xl bg-raised p-3"
       onSubmit={async (e) => {
         e.preventDefault();
         try {
@@ -164,7 +164,7 @@ function TestLogin({ onDone, onError }: { onDone: () => void; onError: (m: strin
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm"
+          className="min-w-0 flex-1 rounded-full bg-surface px-3.5 py-1.5 text-sm"
         />
         <Button type="submit" variant="ink" size="sm">
           Sign in

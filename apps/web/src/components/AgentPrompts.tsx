@@ -20,7 +20,7 @@ const SOURCE_COPY = { tab: 'a tab', window: 'a window', screen: 'your screen' } 
 export function AgentBanner({ agent }: { agent: string }) {
   return (
     <div
-      className="mb-5 flex items-center gap-3 rounded-card border border-line bg-surface px-5 py-3.5 text-sm"
+      className="mb-8 flex items-center gap-3 rounded-[22px] bg-surface px-6 py-4 text-sm"
       role="status"
     >
       <svg
@@ -55,7 +55,7 @@ export function AgentPickerPrompt() {
     <div
       role="alertdialog"
       aria-labelledby="agent-picker-title"
-      className="fixed bottom-5 right-5 z-40 w-[360px] rounded-card border border-line bg-surface p-5 text-ink shadow-2xl"
+      className="fixed bottom-6 right-6 z-40 w-[360px] rounded-[24px] bg-surface p-6 text-ink shadow-[0_32px_80px_-24px_rgb(30_15_5/0.45)]"
     >
       <p id="agent-picker-title" className="text-sm font-semibold">
         {agentLabel(pendingAgentStart.agent)} wants to record{' '}

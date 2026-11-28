@@ -173,17 +173,17 @@ function Waiting({
 
   return (
     <div className="mx-auto max-w-[880px]" data-testid="viewer" data-state={state.kind}>
-      <p className="text-sm text-muted">Shared with you</p>
-      <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+      <p className="text-[15px] text-muted">Someone sent you a recording</p>
+      <h1 className="mt-2 text-[36px] font-semibold leading-tight sm:text-[44px]">
         {meta?.name ?? 'Shared recording'}
       </h1>
       {meta && (
-        <p className="mt-2 font-mono text-sm text-faint">
+        <p className="mt-2 text-[15px] tabular-nums text-muted">
           {formatDuration(meta.durationMs)} · {formatBytes(meta.size)}
           {meta.markers.length ? ` · ${meta.markers.length} chapters` : ''}
         </p>
       )}
-      <div className="relative mt-8 overflow-hidden rounded-card border border-line">
+      <div className="relative mt-8 overflow-hidden rounded-[28px] bg-raised">
         <div
           className={cx(
             'aspect-video',
@@ -193,7 +193,7 @@ function Waiting({
         >
           {thumb && <img src={thumb} alt="" className="h-full w-full object-cover blur-[2px]" />}
         </div>
-        <div className="absolute inset-0 grid place-items-center bg-bg/70 p-4">
+        <div className="absolute inset-0 grid place-items-center bg-bg/75 p-6 backdrop-blur-sm">
           <StatusCard state={state} onRetry={onRetry} />
         </div>
       </div>
@@ -226,7 +226,7 @@ function StatusCard({
   const left = useCountdown(retryMs, state);
   const countdown =
     left !== null ? (
-      <p className="mt-6 inline-flex items-center gap-2 rounded-full bg-raised px-3 py-1.5 font-mono text-xs text-muted">
+      <p className="mt-6 inline-flex items-center gap-2 rounded-full bg-surface px-3.5 py-1.5 text-xs font-medium tabular-nums text-muted">
         <Spinner />
         Checking again in {Math.ceil(left / 1000)} s
       </p>
@@ -250,12 +250,12 @@ function StatusCard({
         <Panel role="status">
           <div className="flex items-center justify-between text-sm">
             <span className="font-medium">Receiving from the sender</span>
-            <span className="font-mono text-muted">{pct.toFixed(0)}%</span>
+            <span className="tabular-nums text-muted">{pct.toFixed(0)}%</span>
           </div>
           <div className="mt-3">
             <ProgressBar value={pct} label="Download progress" />
           </div>
-          <p className="mt-2 font-mono text-xs text-muted" data-testid="progress">
+          <p className="mt-2 text-xs font-medium tabular-nums text-muted" data-testid="progress">
             {formatBytes(state.received)} of {formatBytes(state.meta.size)}
           </p>
           <Steps done={2} />
@@ -269,7 +269,7 @@ function StatusCard({
           <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-warn-soft">
             <span className="h-3 w-3 animate-rec-pulse rounded-full bg-warn" />
           </div>
-          <h2 className="mt-5 text-lg font-semibold">
+          <h2 className="mt-5 text-2xl font-semibold">
             {state.kind === 'offline' ? 'Waiting for the sender' : 'The sender went offline'}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -296,7 +296,7 @@ function StatusCard({
           <Icon tone="danger">
             <PulseLineIcon width={20} height={20} />
           </Icon>
-          <h2 className="mt-5 text-lg font-semibold">Couldn&apos;t connect to the sender</h2>
+          <h2 className="mt-5 text-2xl font-semibold">Couldn&apos;t connect to the sender</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
             The sender is online, but a direct connection between your networks couldn&apos;t be
             opened. This usually means a strict firewall or VPN on one side. Try a different
@@ -329,7 +329,7 @@ function Refused({
       body: 'The sender set it to stop working after a while. Ask them to share it again if you need it.',
     },
     'not-found': {
-      icon: <span className="font-mono text-sm">?</span>,
+      icon: <span className="font-display text-lg font-semibold">?</span>,
       title: "We can't find this link",
       body: 'Check that you copied the whole address.',
     },
@@ -342,7 +342,7 @@ function Refused({
   return (
     <Panel role="alert" center>
       <Icon>{copy.icon}</Icon>
-      <h2 className="mt-5 text-lg font-semibold" data-testid="refused-title">
+      <h2 className="mt-5 text-2xl font-semibold" data-testid="refused-title">
         {copy.title}
       </h2>
       <p className="mt-2 text-sm leading-relaxed text-muted">{copy.body}</p>
@@ -361,7 +361,7 @@ function Ready({
   const { blob, meta } = state.file;
   return (
     <div data-testid="viewer" data-state="ready">
-      <div className="overflow-hidden rounded-card border border-line bg-surface">
+      <div className="overflow-hidden rounded-[28px] bg-black">
         <Player blob={blob} markers={meta.markers} durationMs={meta.durationMs} />
       </div>
       <ReadyDetails state={state} allowDownload={allowDownload} />
@@ -386,17 +386,17 @@ function Streaming({
   const pct = state.kind === 'receiving' && meta.size ? (state.received / meta.size) * 100 : 100;
   return (
     <div data-testid="viewer" data-state={state.kind} data-progressive="true">
-      <div className="overflow-hidden rounded-card border border-line bg-surface">
+      <div className="overflow-hidden rounded-[28px] bg-black">
         <Player streamSrc={streamSrc} markers={meta.markers} durationMs={meta.durationMs} />
       </div>
       {state.kind === 'receiving' ? (
         <div className="mt-6" role="status" aria-live="polite">
-          <h1 className="text-2xl font-semibold tracking-tight">{meta.name}</h1>
+          <h1 className="text-[32px] font-semibold leading-tight">{meta.name}</h1>
           <div className="mt-4 flex items-center gap-4">
             <div className="flex-1">
               <ProgressBar value={pct} label="Download progress" />
             </div>
-            <span className="font-mono text-xs text-muted" data-testid="progress">
+            <span className="text-xs font-medium tabular-nums text-muted" data-testid="progress">
               {formatBytes(state.received)} of {formatBytes(meta.size)}
             </span>
           </div>
@@ -424,10 +424,10 @@ function ReadyDetails({
 
   return (
     <>
-      <div className="mt-6 flex flex-wrap items-start justify-between gap-6">
+      <div className="mt-8 flex flex-wrap items-start justify-between gap-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{meta.name}</h1>
-          <p className="mt-1.5 font-mono text-sm text-faint">
+          <h1 className="text-[32px] font-semibold leading-tight">{meta.name}</h1>
+          <p className="mt-1.5 text-[15px] tabular-nums text-muted">
             {formatDuration(meta.durationMs)} · {formatBytes(blob.size)} · recorded{' '}
             {new Date(meta.createdAt).toLocaleDateString([], {
               month: 'short',
@@ -440,7 +440,7 @@ function ReadyDetails({
           <a
             href={downloadUrl}
             download={`${safeFilename(meta.name)}.${extFor(meta.mime)}`}
-            className="inline-flex items-center gap-2 rounded-ctl bg-ink px-4 py-2.5 text-sm font-medium text-bg hover:opacity-90"
+            className="inline-flex h-12 items-center gap-2 rounded-full bg-ink px-6 text-[15px] font-medium text-bg hover:opacity-85"
           >
             <DownloadIcon />
             Download {extFor(meta.mime).toUpperCase()}
@@ -477,10 +477,7 @@ function Panel({
     <div
       role={role}
       aria-live="polite"
-      className={cx(
-        'w-full max-w-[460px] rounded-card border border-line bg-surface p-7 shadow-xl shadow-black/5',
-        center && 'text-center',
-      )}
+      className={cx('w-full max-w-[440px]', center && 'text-center')}
     >
       {children}
     </div>
@@ -491,7 +488,7 @@ function Icon({ children, tone }: { children: ReactNode; tone?: 'danger' }) {
   return (
     <div
       className={cx(
-        'mx-auto grid h-11 w-11 place-items-center rounded-full bg-raised',
+        'mx-auto grid h-12 w-12 place-items-center rounded-full bg-surface',
         tone === 'danger' ? 'text-danger' : 'text-muted',
       )}
     >

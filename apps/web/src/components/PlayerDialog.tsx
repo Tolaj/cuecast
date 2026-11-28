@@ -32,13 +32,13 @@ export function PlayerDialog({
       aria-labelledby="player-title"
       onClose={onClose}
       onClick={(e) => e.target === ref.current && ref.current?.close()}
-      className="m-auto w-[min(1100px,calc(100vw-48px))] max-w-none overflow-hidden rounded-card border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/50"
+      className="m-auto w-[min(1100px,calc(100vw-48px))] max-w-none overflow-hidden rounded-[28px] bg-surface p-0 text-ink shadow-[0_32px_80px_-24px_rgb(30_15_5/0.45)] backdrop:bg-black/60"
     >
       <div className="flex items-center gap-3 border-b border-line px-5 py-3.5">
         <h2 id="player-title" className="truncate text-[15px] font-semibold">
           {recording.name}
         </h2>
-        <span className="shrink-0 font-mono text-xs text-faint">
+        <span className="shrink-0 text-xs tabular-nums text-faint">
           {formatDuration(recording.durationMs)} · {formatBytes(recording.size)} ·{' '}
           {extFor(recording.mime).toUpperCase()}
         </span>

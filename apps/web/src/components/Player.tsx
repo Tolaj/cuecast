@@ -84,7 +84,7 @@ export function Player({
             <>
               <div className="flex items-center justify-between px-5 pb-2 pt-4">
                 <h3 className="text-sm font-semibold">Chapters</h3>
-                <span className="font-mono text-xs text-muted">{markers.length}</span>
+                <span className="text-xs tabular-nums text-muted">{markers.length}</span>
               </div>
               <ChapterList markers={markers} currentMs={currentMs} onSeek={seek} />
             </>

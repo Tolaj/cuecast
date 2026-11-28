@@ -66,7 +66,7 @@ export function ChapterList({
           >
             <span
               className={cx(
-                'w-10 shrink-0 font-mono text-xs leading-5',
+                'w-10 shrink-0 text-xs leading-5 tabular-nums',
                 i === activeIndex ? 'text-accent' : 'text-muted',
               )}
             >

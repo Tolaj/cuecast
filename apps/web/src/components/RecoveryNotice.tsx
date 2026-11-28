@@ -25,7 +25,7 @@ export function RecoveryNotice() {
     <div
       role="alert"
       data-testid="recovery-notice"
-      className="mb-6 flex flex-wrap items-start gap-4 rounded-card border border-warn/40 bg-warn-soft px-5 py-4"
+      className="mb-10 flex flex-wrap items-start gap-4 rounded-[22px] bg-warn-soft px-6 py-5"
     >
       <svg
         className="mt-0.5 h-5 w-5 shrink-0 text-warn"

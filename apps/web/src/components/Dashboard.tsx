@@ -1,7 +1,7 @@
 'use client';
 
 import type { Link as ShareLink } from '@cuecast/protocol';
-import { Button, Card, Chip, Spinner, Switch, cx } from '@cuecast/ui';
+import { Button, Chip, Spinner, Switch, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { getDeviceId } from '@/lib/device';
@@ -18,7 +18,7 @@ export function Dashboard() {
       <main
         id="main"
         tabIndex={-1}
-        className="outline-none mx-auto max-w-[1120px] px-6 pb-28 pt-10"
+        className="outline-none mx-auto max-w-[1180px] px-6 pb-28 pt-14 sm:pt-20"
       >
         <DashboardBody />
       </main>
@@ -41,29 +41,33 @@ function DashboardBody() {
 
   if (session.status === 'signed-out') {
     return (
-      <Card className="mx-auto max-w-lg p-8 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Sign in to see your links</h1>
-        <p className="mt-2 text-sm text-muted">
-          The dashboard lists the links you&apos;ve shared, who&apos;s online and how often they
-          were watched. Recording works without an account.
+      <div className="max-w-xl">
+        <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">
+          Sign in to see your links
+        </h1>
+        <p className="mt-5 text-[17px] leading-relaxed text-muted">
+          This is where you see who watched, turn a link off, or make it expire. Recording works
+          without an account.
         </p>
-        <Button variant="ink" className="mt-6" onClick={() => setSigningIn(true)}>
+        <Button variant="ink" size="lg" className="mt-8" onClick={() => setSigningIn(true)}>
           Sign in
         </Button>
         {signingIn && <SignInDialog onClose={() => setSigningIn(false)} />}
-      </Card>
+      </div>
     );
   }
 
   if (sender.linksError && !sender.links.length) {
     return (
-      <Card className="mx-auto max-w-lg p-8 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Can&apos;t reach Cuecast right now</h1>
-        <p className="mt-2 text-sm text-muted" role="status">
+      <div className="max-w-xl">
+        <h1 className="text-[40px] font-semibold leading-[1.05]">
+          Can&apos;t reach Cuecast right now
+        </h1>
+        <p className="mt-5 text-[17px] leading-relaxed text-muted" role="status">
           Your links are fine and your recordings are safe in this browser. We&apos;ll keep trying
           every few seconds.
         </p>
-      </Card>
+      </div>
     );
   }
 
@@ -75,13 +79,13 @@ function DashboardBody() {
     <>
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Share links</h1>
-          <p className="mt-1 text-sm text-muted">
-            Links send video straight from the browser that has it. Online means a viewer could
+          <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">Your links</h1>
+          <p className="mt-4 max-w-lg text-[17px] leading-relaxed text-muted">
+            A link plays while the browser that recorded it is open. Online means someone could
             watch right now.
           </p>
         </div>
-        <dl className="flex gap-6 text-right">
+        <dl className="flex gap-10">
           <Stat value={active.length} label="active links" />
           <Stat value={online} label="online now" tone="ok" />
           <Stat value={views} label="views" />
@@ -89,42 +93,42 @@ function DashboardBody() {
       </div>
 
       {sender.linksError && (
-        <p role="status" className="mt-6 rounded-ctl bg-warn-soft px-4 py-2.5 text-sm">
+        <p role="status" className="mt-6 rounded-2xl bg-warn-soft px-4 py-3 text-sm text-warn">
           Can&apos;t reach Cuecast right now, so this list may be out of date. Retrying…
         </p>
       )}
 
       {sender.links.length === 0 ? (
-        <div className="mt-10 rounded-card border border-dashed border-line p-10 text-center">
-          <p className="text-sm font-medium">No links yet</p>
-          <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-            Share a recording from your library and it will show up here with its views.
+        <div className="mt-14 border-t border-line pt-10">
+          <p className="font-display text-2xl font-semibold">No links yet</p>
+          <p className="mt-2 max-w-md text-[15px] text-muted">
+            Share a recording and it shows up here with its views.
           </p>
           <Link
             href="/"
-            className="mt-4 inline-flex rounded-ctl bg-ink px-4 py-2 text-sm font-medium text-bg"
+            className="mt-6 inline-flex h-10 items-center rounded-full bg-ink px-5 text-sm font-medium text-bg hover:opacity-85"
           >
             Go to your recordings
           </Link>
         </div>
       ) : (
-        <div className="mt-8 overflow-x-auto rounded-card border border-line bg-surface">
+        <div className="mt-12 overflow-x-auto rounded-[24px] bg-surface">
           <table className="w-full whitespace-nowrap text-sm" data-testid="links-table">
-            <thead className="border-b border-line text-left text-xs text-muted">
+            <thead className="text-left text-[13px] text-muted">
               <tr>
-                <th className="px-5 py-3 font-medium">Recording</th>
-                <th className="px-3 py-3 font-medium">Status</th>
-                <th className="px-3 py-3 text-right font-medium">Views</th>
-                <th className="px-3 py-3 font-medium">Last viewed</th>
-                <th className="px-3 py-3 font-medium">Expires</th>
-                <th className="px-3 py-3 font-medium">Download</th>
-                <th className="px-3 py-3 font-medium">Keep sharing</th>
-                <th className="px-5 py-3">
+                <th className="px-6 pb-3 pt-5 font-medium">Recording</th>
+                <th className="px-3 pb-3 pt-5 font-medium">Status</th>
+                <th className="px-3 pb-3 pt-5 text-right font-medium">Views</th>
+                <th className="px-3 pb-3 pt-5 font-medium">Last viewed</th>
+                <th className="px-3 pb-3 pt-5 font-medium">Expires</th>
+                <th className="px-3 pb-3 pt-5 font-medium">Download</th>
+                <th className="px-3 pb-3 pt-5 font-medium">Keep sharing</th>
+                <th className="px-6 pb-3 pt-5">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody className="divide-y divide-line/70">
               {sender.links.map((l) => (
                 <LinkRow key={l.slug} link={l} />
               ))}
@@ -139,8 +143,15 @@ function DashboardBody() {
 function Stat({ value, label, tone }: { value: number; label: string; tone?: 'ok' }) {
   return (
     <div>
-      <dd className={cx('font-mono text-2xl font-medium', tone === 'ok' && 'text-ok')}>{value}</dd>
-      <dt className="text-xs text-muted">{label}</dt>
+      <dd
+        className={cx(
+          'font-display text-[32px] font-semibold leading-none tabular-nums',
+          tone === 'ok' && 'text-ok',
+        )}
+      >
+        {value}
+      </dd>
+      <dt className="mt-1.5 text-[13px] text-muted">{label}</dt>
     </div>
   );
 }
@@ -170,12 +181,12 @@ function LinkRow({ link }: { link: ShareLink }) {
       className={cx(ended && 'text-faint', !ended && !local && 'bg-warn-soft/40')}
       data-slug={link.slug}
     >
-      <td className="px-5 py-4">
+      <td className="px-6 py-4">
         <div className="flex items-center gap-3">
           <div
             className={cx(
-              'aspect-video w-20 shrink-0 overflow-hidden rounded-md border border-line',
-              ended ? 'border-dashed' : !link.thumbnail && 'thumb-placeholder',
+              'aspect-video w-24 shrink-0 overflow-hidden rounded-xl bg-raised',
+              !ended && !link.thumbnail && 'thumb-placeholder',
             )}
           >
             {!ended && link.thumbnail && (
@@ -187,27 +198,23 @@ function LinkRow({ link }: { link: ShareLink }) {
             {!ended && !local ? (
               <p className="mt-0.5 text-xs text-warn">Not in this browser</p>
             ) : (
-              <p className="mt-0.5 font-mono text-xs text-faint">/v/{link.slug}</p>
+              <p className="mt-0.5 text-xs text-faint">/v/{link.slug}</p>
             )}
           </div>
         </div>
       </td>
       <td className="px-3">
         {link.status === 'revoked' ? (
-          <span className="rounded-full border border-line px-2 py-0.5 text-xs font-medium">
-            Revoked
-          </span>
+          <span className="text-[13px] font-medium text-faint">Revoked</span>
         ) : link.status === 'expired' ? (
-          <span className="rounded-full border border-line px-2 py-0.5 text-xs font-medium">
-            Expired
-          </span>
+          <span className="text-[13px] font-medium text-faint">Expired</span>
         ) : link.online || hostedHere ? (
           <Chip tone="ok">Online</Chip>
         ) : (
           <Chip tone="neutral">Offline</Chip>
         )}
       </td>
-      <td className="px-3 text-right font-mono">{link.viewCount}</td>
+      <td className="px-3 text-right tabular-nums">{link.viewCount}</td>
       <td className={cx('px-3', !ended && 'text-muted')}>{when(link.lastViewedAt)}</td>
       <td className={cx('px-3', !ended && 'text-muted')}>
         {ended
@@ -241,7 +248,7 @@ function LinkRow({ link }: { link: ShareLink }) {
           </span>
         )}
       </td>
-      <td className="relative px-5 text-right">
+      <td className="relative px-6 text-right">
         {ended ? (
           <Button
             variant="ghost"
@@ -306,12 +313,12 @@ function RowMenu({
     };
   }, [onClose]);
 
-  const item = 'block w-full rounded-lg px-3 py-2 text-left hover:bg-raised focus:bg-raised';
+  const item = 'block w-full rounded-xl px-3 py-2 text-left hover:bg-raised focus:bg-raised';
   return (
     <div
       ref={ref}
       role="menu"
-      className="absolute right-5 top-full z-10 -mt-2 w-48 rounded-ctl border border-line bg-surface p-1 text-left text-sm shadow-xl shadow-black/10"
+      className="absolute right-6 top-full z-10 -mt-2 w-52 rounded-2xl bg-surface p-1.5 text-left text-sm shadow-[0_16px_40px_-12px_rgb(40_20_10/0.3)] ring-1 ring-line"
     >
       <button
         role="menuitem"

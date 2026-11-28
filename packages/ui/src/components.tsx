@@ -91,12 +91,12 @@ const DOT: Record<Tone, string> = {
   danger: 'bg-danger',
 };
 
-const CHIP: Record<Tone, string> = {
-  ok: 'bg-ok-soft text-ok',
-  warn: 'bg-warn-soft text-warn',
-  neutral: 'bg-raised text-muted',
-  accent: 'bg-accent-soft text-accent',
-  danger: 'bg-raised text-danger',
+const TEXT: Record<Tone, string> = {
+  ok: 'text-ok',
+  warn: 'text-warn',
+  neutral: 'text-muted',
+  accent: 'text-accent',
+  danger: 'text-danger',
 };
 
 export function StatusDot({ tone, pulse }: { tone: Tone; pulse?: boolean }) {
@@ -111,6 +111,7 @@ export function StatusDot({ tone, pulse }: { tone: Tone; pulse?: boolean }) {
   );
 }
 
+/** A status word in colour. Deliberately not a dotted badge. */
 export function Chip({
   tone = 'neutral',
   children,
@@ -123,11 +124,11 @@ export function Chip({
   return (
     <span
       className={cx(
-        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium',
-        CHIP[tone],
+        'inline-flex items-center text-[13px] font-medium',
+        TEXT[tone],
+        pulse && 'animate-rec-pulse',
       )}
     >
-      <span className={cx('h-1.5 w-1.5 rounded-full', DOT[tone], pulse && 'animate-rec-pulse')} />
       {children}
     </span>
   );
