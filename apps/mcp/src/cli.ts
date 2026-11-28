@@ -62,7 +62,7 @@ if (command === 'pair') {
   process.stderr.write(
     'Usage: cuecast-mcp          Run the MCP server (stdio)\n' +
       '       cuecast-mcp pair     Show the pairing code for the Cuecast web app or extension\n\n' +
-      'Env: CUECAST_BRIDGE_PORT, CUECAST_ALLOWED_ORIGINS, CUECAST_WEB_URL, CUECAST_HOME\n',
+      'Env: CUECAST_BRIDGE_PORT, CUECAST_WEB_URL, CUECAST_EXTENSION_ID, CUECAST_ALLOWED_ORIGINS, CUECAST_HOME\n',
   );
 } else {
   await serve();

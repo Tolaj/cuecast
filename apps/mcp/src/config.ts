@@ -61,7 +61,17 @@ export async function loadConfig(
   return {
     ...stored,
     port: env.CUECAST_BRIDGE_PORT ? Number(env.CUECAST_BRIDGE_PORT) : stored.port,
-    allowedOrigins: [...new Set([...stored.allowedOrigins, EXTENSION_ORIGIN, ...extraOrigins])],
+    allowedOrigins: [
+      ...new Set([
+        ...stored.allowedOrigins,
+        EXTENSION_ORIGIN,
+        // The Web Store build has its own ID; set CUECAST_EXTENSION_ID to allow it.
+        ...(env.CUECAST_EXTENSION_ID ? [`chrome-extension://${env.CUECAST_EXTENSION_ID}`] : []),
+        // Whatever web app the agent is told to use may always connect.
+        new URL(env.CUECAST_WEB_URL ?? stored.webUrl).origin,
+        ...extraOrigins,
+      ]),
+    ],
     webUrl: env.CUECAST_WEB_URL ?? stored.webUrl,
     path,
   };

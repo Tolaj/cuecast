@@ -181,6 +181,23 @@ describe('config', () => {
   });
 });
 
+describe('config origins', () => {
+  it('allows the configured web app and extension IDs', async () => {
+    const cfg = await loadConfig({
+      CUECAST_HOME: home,
+      CUECAST_WEB_URL: 'https://app.cuecast.example',
+      CUECAST_EXTENSION_ID: 'abcdefghijklmnopabcdefghijklmnop',
+    });
+    expect(cfg.allowedOrigins).toEqual(
+      expect.arrayContaining([
+        'https://app.cuecast.example',
+        'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+        'chrome-extension://bellaghpfgphillbcbooimdnhejkhghp',
+      ]),
+    );
+  });
+});
+
 describe('bridge security', () => {
   it('rejects other origins', async () => {
     const b = new FakeBrowser();
