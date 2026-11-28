@@ -1,4 +1,10 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { NextConfig } from 'next';
+
+// One .env for the whole repo, at the root. Variables already set (Vercel, CI, e2e) win.
+const rootEnv = resolve(import.meta.dirname, '../../.env');
+if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const apiOrigin = process.env.API_ORIGIN ?? 'http://localhost:4000';
 

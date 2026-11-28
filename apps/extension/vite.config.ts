@@ -28,7 +28,8 @@ function storeManifest(): Plugin {
 export default defineConfig({
   root: resolve(__dirname, 'src'),
   publicDir: resolve(__dirname, 'public'),
-  envDir: __dirname,
+  // One .env for the whole repo, at the root.
+  envDir: resolve(__dirname, '../..'),
   plugins: [react(), tailwindcss(), storeManifest()],
   build: {
     outDir: resolve(__dirname, 'dist'),
