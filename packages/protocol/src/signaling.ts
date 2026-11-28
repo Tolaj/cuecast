@@ -5,7 +5,8 @@ import { slugSchema } from './ids';
  * Signaling over plain HTTP, so it runs on serverless hosts (Vercel) without WebSockets.
  *
  *   viewer  POST /signal/join            -> a session; the server wakes the sender with a push
- *   sender  GET  /signal/inbox?wait=     -> waiting sessions (after a push, or long-polled as fallback)
+ *   sender  GET  /signal/inbox?wait=     -> waiting sessions (after a push, or long-polled as fallback),
+ *                                           leaving out any listed in `skip`
  *   sender  POST /signal/:id/offer       -> one SDP offer with every ICE candidate already in it
  *   viewer  GET  /signal/:id?key&wait=   -> waits for that offer
  *   viewer  POST /signal/:id/answer      -> one SDP answer, also with all candidates
@@ -67,6 +68,9 @@ export type PresenceResponse = z.infer<typeof presenceResponseSchema>;
 
 export const inboxSessionSchema = z.object({ id: signalIdSchema, slug: slugSchema });
 export type InboxSession = z.infer<typeof inboxSessionSchema>;
+
+/** The most sessions a sender can ask the inbox to leave out. */
+export const MAX_INBOX_SKIP = 20;
 
 export const inboxResponseSchema = z.object({ sessions: z.array(inboxSessionSchema) });
 

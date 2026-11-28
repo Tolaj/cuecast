@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  MAX_INBOX_SKIP,
   answerBodySchema,
   deliveredBodySchema,
   deviceIdSchema,
@@ -101,6 +102,13 @@ const inboxQuery = z.object({
     .max(100 * 65)
     .transform((s) => s.split(',').filter(Boolean))
     .pipe(z.array(slugSchema).max(100)),
+  /** Sessions the sender is already connecting, so the long-poll waits for someone new. */
+  skip: z
+    .string()
+    .max(MAX_INBOX_SKIP * 65)
+    .default('')
+    .transform((s) => s.split(',').filter(Boolean))
+    .pipe(z.array(signalIdSchema).max(MAX_INBOX_SKIP)),
   wait: waitQuerySchema,
 });
 const waitQuery = z.object({ wait: waitQuerySchema });
@@ -142,7 +150,7 @@ export function signalingRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/signal/inbox', async (req) => {
     const ownerId = await requireUser(ctx, req);
-    const { deviceId, slugs, wait } = parse(inboxQuery, req.query);
+    const { deviceId, slugs, skip, wait } = parse(inboxQuery, req.query);
     // Polling the inbox is also proof of life.
     await ctx.m.devices.updateOne(
       { ownerId, deviceId },
@@ -151,7 +159,10 @@ export function signalingRoutes(app: FastifyInstance, ctx: Ctx): void {
     );
     const sessions = await waitFor(wait, tick * 2, async () => {
       const found = await ctx.m.signals
-        .find({ ownerId, deviceId, state: 'waiting', slug: { $in: slugs } }, { _id: 1, slug: 1 })
+        .find(
+          { _id: { $nin: skip }, ownerId, deviceId, state: 'waiting', slug: { $in: slugs } },
+          { _id: 1, slug: 1 },
+        )
         .sort({ createdAt: 1 })
         .limit(20)
         .lean<Pick<SignalDoc, '_id' | 'slug'>[]>();

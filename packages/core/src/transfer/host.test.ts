@@ -71,4 +71,27 @@ describe('ShareHost', () => {
     expect(calls.inboxWaits.filter((w) => w === 25).length).toBeGreaterThan(1);
     host.stop();
   });
+
+  it('does not flood the server while a viewer is still being connected', async () => {
+    const { signaling } = fakeSignaling(null);
+    const skipped: string[][] = [];
+    const session = { id: 'session-0123456789', slug: SLUG };
+    // A server that answers at once for as long as the session is waiting, ignoring `skip`.
+    signaling.inbox = async (_device, _slugs, _wait, skip = []) => {
+      skipped.push(skip);
+      await new Promise((r) => setTimeout(r, 0));
+      return [session];
+    };
+    const host = new ShareHost({
+      signaling,
+      deviceId: 'device-1',
+      // Never resolves: stands in for slow ICE gathering.
+      getRtcConfig: () => new Promise(() => {}),
+    });
+    host.share(SLUG, load);
+    await tick(80);
+    expect(skipped.length).toBeLessThanOrEqual(3);
+    expect(skipped.at(-1)).toEqual([session.id]);
+    host.stop();
+  });
 });

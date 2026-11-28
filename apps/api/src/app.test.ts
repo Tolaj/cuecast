@@ -461,6 +461,12 @@ describe('signaling over HTTP', () => {
     const { sessions } = (await inbox).json();
     expect(sessions).toHaveLength(1);
     expect(Date.now() - started).toBeLessThan(4000);
+    // A viewer already being connected is left out, so the poll waits for someone new.
+    const again = await get(
+      `/signal/inbox?deviceId=dev-1&slugs=${slug}&skip=${sessions[0].id}`,
+      cookie,
+    );
+    expect(again.json().sessions).toEqual([]);
     // Polling the inbox counts as being online.
     expect((await get(`/links/${slug}/public`)).json().online).toBe(true);
   });

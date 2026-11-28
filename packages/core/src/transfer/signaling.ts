@@ -1,4 +1,5 @@
 import {
+  MAX_INBOX_SKIP,
   answerWaitResponseSchema,
   inboxResponseSchema,
   joinResponseSchema,
@@ -17,8 +18,11 @@ import {
 /** The sender's side of HTTP signaling. Throws on network errors; callers retry. */
 export interface SenderSignaling {
   presence(p: Presence): Promise<PresenceResponse>;
-  /** Waiting viewers of these links, long-polling up to `wait` seconds when there are none. */
-  inbox(deviceId: string, slugs: string[], wait: number): Promise<InboxSession[]>;
+  /**
+   * Waiting viewers of these links, long-polling up to `wait` seconds when there are none.
+   * Sessions in `skip` are left out: they're already being connected.
+   */
+  inbox(deviceId: string, slugs: string[], wait: number, skip?: string[]): Promise<InboxSession[]>;
   /** `ok`, or why this link can't be served any more, or `gone` if the viewer moved on. */
   offer(id: string, sdp: Sdp): Promise<'ok' | 'gone' | HostRefusal>;
   waitAnswer(id: string, wait: number): Promise<AnswerWaitResponse>;
@@ -61,8 +65,9 @@ export function httpSenderSignaling(request: ApiRequest): SenderSignaling {
       const res = await ok(await request('/signal/presence', { ...json(p), keepalive: !p.online }));
       return presenceResponseSchema.parse(await res.json());
     },
-    async inbox(deviceId, slugs, wait) {
+    async inbox(deviceId, slugs, wait, skip = []) {
       const q = new URLSearchParams({ deviceId, slugs: slugs.join(','), wait: String(wait) });
+      if (skip.length) q.set('skip', skip.slice(-MAX_INBOX_SKIP).join(','));
       const res = await ok(await request(`/signal/inbox?${q}`));
       return inboxResponseSchema.parse(await res.json()).sessions;
     },

@@ -63,6 +63,8 @@ const REQUEST_TIMEOUT_MS = 5000;
 /** How long the sender waits for a viewer's answer before giving the session up. */
 const ANSWER_ROUNDS = 2;
 const MAX_BACKOFF_MS = 30_000;
+/** Pause before asking again when the inbox only repeats viewers we're already connecting. */
+const REPEAT_PAUSE_MS = 1000;
 
 /** Waits for the viewer's `request`. Older or silent viewers get a fresh transfer from byte 0. */
 function waitForRequest(dc: RTCDataChannel): Promise<TransferRequest> {
@@ -98,6 +100,8 @@ export class ShareHost {
   private entries = new Map<string, Entry>();
   private peers = new Map<string, { pc: RTCPeerConnection; slug: string }>();
   private seen = new Set<string>();
+  /** Seen viewers the server may still list as waiting, because we haven't offered yet. */
+  private connecting = new Set<string>();
   private running = false;
   private online = false;
   private mode: WakeMode = 'poll';
@@ -211,11 +215,14 @@ export class ShareHost {
     while (gen === this.generation && this.running && this.entries.size) {
       try {
         const sessions = await this.call(() =>
-          this.opts.signaling.inbox(this.opts.deviceId, this.slugs, MAX_WAIT_SECONDS),
+          this.opts.signaling.inbox(this.opts.deviceId, this.slugs, MAX_WAIT_SECONDS, [
+            ...this.connecting,
+          ]),
         );
         this.setOnline(true);
         backoff = 1000;
-        this.handle(sessions);
+        // Nothing new, yet it answered at once: never spin on that.
+        if (!this.handle(sessions) && sessions.length) await sleep(REPEAT_PAUSE_MS);
       } catch {
         this.setOnline(false);
         await sleep(backoff);
@@ -250,13 +257,18 @@ export class ShareHost {
 
   // ---------- Viewers ----------
 
-  private handle(sessions: InboxSession[]): void {
+  /** Starts connecting any new viewers and says how many there were. */
+  private handle(sessions: InboxSession[]): number {
+    let started = 0;
     for (const s of sessions) {
       // An inbox check can return a session we're already connecting.
       if (this.seen.has(s.id)) continue;
       this.seen.add(s.id);
+      this.connecting.add(s.id);
+      started++;
       void this.connectViewer(s).catch(() => this.closePeer(s.id, true));
     }
+    return started;
   }
 
   /** Drops a link the server won't let us serve and tells the app why. */
@@ -311,6 +323,8 @@ export class ShareHost {
 
     const offer = await localDescription(pc, 'offer');
     const result = await this.call(() => signaling.offer(id, offer));
+    // The server no longer lists it as waiting.
+    this.connecting.delete(id);
     if (result === 'gone') return this.closePeer(id);
     if (result !== 'ok') return this.fail(slug, result);
 
