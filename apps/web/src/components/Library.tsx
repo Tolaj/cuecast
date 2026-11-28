@@ -14,7 +14,7 @@ import { deleteRecording, updateRecording, useLibrary } from '@/lib/library';
 import { onLibraryChanged, updateLink, useSender } from '@/lib/sender';
 import { useSession } from '@/lib/session';
 import { toast } from '@/lib/toast';
-import { PlayerDialog } from './PlayerDialog';
+import { NowPlaying } from './NowPlaying';
 import { ShareDialog } from './ShareDialog';
 import { SignInDialog } from './SignInDialog';
 import { KeepRecordingsButton, StorageLine } from './SidePanels';
@@ -84,7 +84,15 @@ export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
         </div>
       </div>
 
-      {visible.length === 0 ? (
+      {playing ? (
+        <NowPlaying
+          recording={playing}
+          others={recordings.filter((r) => r.id !== playing.id)}
+          onSelect={setPlaying}
+          onShare={share}
+          onClose={() => setPlaying(null)}
+        />
+      ) : visible.length === 0 ? (
         <p className="mt-8 text-sm text-muted">No recordings match “{query}”.</p>
       ) : (
         <ul
@@ -98,7 +106,6 @@ export function Library({ onEmptyStart }: { onEmptyStart?: () => void }) {
           ))}
         </ul>
       )}
-      {playing && <PlayerDialog recording={playing} onClose={() => setPlaying(null)} />}
       {sharing && <ShareDialog recording={sharing} onClose={() => setSharing(null)} />}
       {signingIn && (
         <SignInDialog
