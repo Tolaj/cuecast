@@ -140,7 +140,7 @@ export interface Database {
 
 /**
  * Opens a dedicated connection (not mongoose's global one) so tests can run isolated databases,
- * then builds indexes. Works with a local mongod, Docker, or an Atlas `mongodb+srv://` URL.
+ * then builds indexes. Works with an Atlas `mongodb+srv://` URL or a local mongod.
  */
 export async function connectDatabase(url: string, dbName: string): Promise<Database> {
   const conn = mongoose.createConnection(url, {
