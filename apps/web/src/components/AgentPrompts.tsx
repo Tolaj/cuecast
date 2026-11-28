@@ -20,7 +20,7 @@ const SOURCE_COPY = { tab: 'a tab', window: 'a window', screen: 'your screen' } 
 export function AgentBanner({ agent }: { agent: string }) {
   return (
     <div
-      className="mb-8 flex items-center gap-3 rounded-[22px] bg-surface px-6 py-4 text-sm"
+      className="flex items-center gap-3 rounded-[20px] border border-line bg-surface px-5 py-4 text-sm"
       role="status"
     >
       <svg

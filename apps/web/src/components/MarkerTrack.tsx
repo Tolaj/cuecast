@@ -34,14 +34,15 @@ export function MarkerTrack({
           className="absolute top-1/2 h-5 w-3 -translate-x-1/2 -translate-y-1/2"
           style={{ left: `${Math.min(100, (m.atMs / durationMs) * 100)}%` }}
         >
-          <span className="mx-auto block h-3 w-0.5 rounded bg-[rgb(255_99_64)]" />
+          <span className="mx-auto block h-3 w-0.5 rounded bg-white" />
         </button>
       ))}
     </div>
   );
 }
 
-export function ChapterList({
+/** The chapters as a list of rows; the one being played is outlined. Renders nothing without markers. */
+export function Chapters({
   markers,
   currentMs,
   onSeek,
@@ -50,32 +51,31 @@ export function ChapterList({
   currentMs: number;
   onSeek: (ms: number) => void;
 }) {
+  if (!markers.length) return null;
   const activeIndex = markers.reduce((acc, m, i) => (m.atMs <= currentMs ? i : acc), -1);
   return (
-    <ol className="px-2 pb-3 text-sm">
-      {markers.map((m, i) => (
-        <li key={`${m.atMs}-${i}`}>
-          <button
-            type="button"
-            aria-current={i === activeIndex ? 'true' : undefined}
-            onClick={() => onSeek(m.atMs)}
-            className={cx(
-              'flex w-full gap-3 rounded-lg px-3 py-2.5 text-left',
-              i === activeIndex ? 'bg-raised font-medium' : 'hover:bg-raised',
-            )}
-          >
-            <span
+    <section aria-labelledby="chapters-title">
+      <h2 id="chapters-title" className="mb-4 text-2xl font-bold">
+        Chapters
+      </h2>
+      <ol className="space-y-2.5">
+        {markers.map((m, i) => (
+          <li key={`${m.atMs}-${i}`}>
+            <button
+              type="button"
+              aria-current={i === activeIndex ? 'true' : undefined}
+              onClick={() => onSeek(m.atMs)}
               className={cx(
-                'w-10 shrink-0 text-xs leading-5 tabular-nums',
-                i === activeIndex ? 'text-accent' : 'text-muted',
+                'flex w-full items-center gap-4 rounded-[18px] border px-5 py-4 text-left hover:bg-raised',
+                i === activeIndex ? 'border-ink' : 'border-line',
               )}
             >
-              {formatDuration(m.atMs)}
-            </span>
-            {m.label}
-          </button>
-        </li>
-      ))}
-    </ol>
+              <span className="w-12 shrink-0 font-mono text-faint">{formatDuration(m.atMs)}</span>
+              <span className="font-semibold">{m.label}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

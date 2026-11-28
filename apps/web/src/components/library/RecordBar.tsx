@@ -1,0 +1,196 @@
+'use client';
+
+import { formatDuration, type CaptureSource } from '@cuecast/core';
+import { Button, Kbd, MarkerIcon, PauseIcon, PlayIcon, Spinner, cx } from '@cuecast/ui';
+import { useEffect, useState } from 'react';
+import type { RecorderApi } from '@/lib/use-recorder';
+
+const SOURCES: { value: CaptureSource; label: string }[] = [
+  { value: 'tab', label: 'Tab' },
+  { value: 'window', label: 'Window' },
+  { value: 'screen', label: 'Screen' },
+];
+
+/** The pill-shaped bar that starts a recording. */
+export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
+  const [source, setSource] = useState<CaptureSource>('tab');
+  const [systemAudio, setSystemAudio] = useState(true);
+  const [mic, setMic] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  const input = (label: string, short: string, on: boolean, set: (v: boolean) => void) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => set(!on)}
+      className="h-10 rounded-full border border-line px-4 text-[13px] hover:bg-raised"
+    >
+      {short} <span className="text-faint">{on ? 'on' : 'off'}</span>
+    </button>
+  );
+
+  return (
+    <>
+      {!recorder.supported && (
+        <p role="alert" className="mb-3 rounded-2xl bg-warn-soft px-4 py-3 text-sm text-warn">
+          Screen recording isn&apos;t available in this browser. Use Chrome, Edge or Firefox on a
+          computer. You can still watch shared links here.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2 rounded-[28px] border border-line bg-surface p-2 md:rounded-full">
+        <div role="radiogroup" aria-label="What to record" className="flex gap-0.5">
+          {SOURCES.map((s) => (
+            <button
+              key={s.value}
+              type="button"
+              role="radio"
+              aria-checked={source === s.value}
+              onClick={() => setSource(s.value)}
+              className={cx(
+                'h-10 rounded-full px-4 text-[13px] font-semibold',
+                source === s.value ? 'bg-ink text-bg' : 'text-muted hover:text-ink',
+              )}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+        {input('Tab and system audio', 'Audio', systemAudio, setSystemAudio)}
+        {input('Microphone', 'Mic', mic, setMic)}
+        <button
+          type="button"
+          disabled={!recorder.supported || starting}
+          aria-busy={starting || undefined}
+          onClick={async () => {
+            setStarting(true);
+            await recorder.start({ source, systemAudio, mic });
+            setStarting(false);
+          }}
+          className="ml-auto inline-flex h-11 items-center gap-2.5 rounded-full bg-ink px-6 text-sm font-semibold text-bg hover:opacity-85 disabled:opacity-50"
+        >
+          {starting ? (
+            <Spinner />
+          ) : (
+            <span className="h-2.5 w-2.5 rounded-full bg-[rgb(209_26_26)]" aria-hidden="true" />
+          )}
+          Start recording
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Timer, controls and markers while a recording runs. */
+export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
+  const [label, setLabel] = useState('');
+  const paused = recorder.state === 'paused';
+  const { addMarker } = recorder;
+
+  // "M" adds a marker, unless the user is typing in a field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.key.toLowerCase() !== 'm' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      e.preventDefault();
+      addMarker();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [addMarker]);
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="rounded-card border border-line bg-surface p-7">
+        <p
+          className={cx(
+            'flex items-center gap-2 font-semibold',
+            paused ? 'text-muted' : 'text-rec',
+          )}
+        >
+          <span
+            className={cx(
+              'h-2.5 w-2.5 rounded-full',
+              paused ? 'bg-faint' : 'animate-rec-pulse bg-rec',
+            )}
+            aria-hidden="true"
+          />
+          {paused ? 'Paused' : 'Recording'}
+        </p>
+        <p
+          className="mt-5 font-mono text-[72px] font-medium leading-none tracking-[-0.05em] tabular-nums sm:text-[96px]"
+          data-testid="timer"
+        >
+          {formatDuration(recorder.elapsedMs)}
+        </p>
+        <div className="mt-8 flex flex-wrap items-center gap-2.5">
+          <Button onClick={paused ? recorder.resume : recorder.pause}>
+            {paused ? <PlayIcon /> : <PauseIcon />}
+            {paused ? 'Resume' : 'Pause'}
+          </Button>
+          <Button onClick={() => recorder.addMarker()}>
+            <MarkerIcon />
+            Add marker <Kbd>M</Kbd>
+          </Button>
+          <Button variant="ink" className="ml-auto" onClick={recorder.stop}>
+            Stop and save
+          </Button>
+        </div>
+      </div>
+
+      <div className="rounded-card border border-line bg-surface p-5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold tracking-normal">Markers</h2>
+          <span className="text-xs tabular-nums text-muted">{recorder.markers.length}</span>
+        </div>
+        {recorder.markers.length === 0 ? (
+          <p className="mt-4 text-sm text-muted">
+            Add a marker before each step. They become chapters in the player.
+          </p>
+        ) : (
+          <ol className="mt-4 space-y-1 text-sm" aria-live="polite">
+            {recorder.markers.map((m, i) => (
+              <li
+                key={`${m.atMs}-${i}`}
+                className={cx(
+                  'flex gap-3 rounded-xl px-3 py-2',
+                  i === recorder.markers.length - 1 && 'bg-raised',
+                )}
+              >
+                <span className="w-11 shrink-0 font-mono text-xs leading-5 text-muted">
+                  {formatDuration(m.atMs)}
+                </span>
+                {m.label}
+              </li>
+            ))}
+          </ol>
+        )}
+        <form
+          className="mt-4 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            recorder.addMarker(label);
+            setLabel('');
+          }}
+        >
+          <label className="sr-only" htmlFor="marker-label">
+            Marker label
+          </label>
+          <input
+            id="marker-label"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            maxLength={200}
+            placeholder="Label the next marker"
+            className="min-w-0 flex-1 rounded-full border border-line bg-bg px-4 py-2 text-sm placeholder:text-faint"
+          />
+          <Button type="submit" variant="ink" size="sm">
+            Add
+          </Button>
+        </form>
+      </div>
+    </div>
+  );
+}

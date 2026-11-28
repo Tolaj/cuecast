@@ -1,0 +1,245 @@
+'use client';
+
+import { formatBytes, type StoredRecording } from '@cuecast/core';
+import { Button, SearchIcon, Skeleton } from '@cuecast/ui';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLibrary } from '@/lib/library';
+import { useSender } from '@/lib/sender';
+import { useSession } from '@/lib/session';
+import { useRecorder } from '@/lib/use-recorder';
+import { AgentBanner } from '../AgentPrompts';
+import { AppShell } from '../AppShell';
+import { RecoveryNotice } from '../RecoveryNotice';
+import { ShareDialog } from '../ShareDialog';
+import { KeepRecordingsButton, StorageLine } from '../SidePanels';
+import { SignInDialog } from '../SignInDialog';
+import { AppHeader, Hero } from '../SiteHeader';
+import { IdleRecorder, LiveRecorder } from './RecordBar';
+import { RecordingRow } from './RecordingRow';
+
+/** Recording and every recording and link, on one page. */
+export function LibraryApp() {
+  const recorder = useRecorder();
+  const live = recorder.state !== 'idle' && recorder.state !== 'starting';
+
+  useEffect(() => {
+    document.title = live ? '● Recording · Cuecast' : 'Library · Cuecast';
+  }, [live]);
+
+  return (
+    <AppShell recording={live}>
+      <Hero header={<AppHeader />}>
+        <div id="main" tabIndex={-1} className="flex flex-col gap-7 pb-2 pt-8 outline-none">
+          <h1 className="text-[clamp(36px,5vw,64px)] font-bold leading-none tracking-[-0.055em]">
+            Record the next demo.
+          </h1>
+          {live ? (
+            <>
+              {recorder.agent && <AgentBanner agent={recorder.agent} />}
+              <LiveRecorder recorder={recorder} />
+            </>
+          ) : (
+            <>
+              <IdleRecorder recorder={recorder} />
+              <p className="font-mono text-[13px] text-faint">
+                or ask your agent:{' '}
+                <span className="text-ink">“demo the signup flow and share it”</span>
+              </p>
+              <Stats />
+            </>
+          )}
+        </div>
+      </Hero>
+
+      {/* Out of reach while recording, so nothing gets deleted by accident. */}
+      <main className={live ? 'opacity-50' : undefined} inert={live}>
+        <div className="mx-auto max-w-[1248px] px-6 py-10">
+          {!live && <RecoveryNotice />}
+          <Recordings />
+        </div>
+      </main>
+    </AppShell>
+  );
+}
+
+function Stats() {
+  const { loaded, recordings } = useLibrary();
+  const { links, statuses } = useSender();
+  const watching = Object.values(statuses).reduce((n, s) => n + s.sending, 0);
+  const views = links.reduce((n, l) => n + l.viewCount, 0);
+  const bytes = recordings.reduce((n, r) => n + r.size, 0);
+  const stats = [
+    { value: String(watching), label: 'watching now' },
+    { value: String(views), label: views === 1 ? 'view' : 'views' },
+    { value: loaded ? formatBytes(bytes) : null, label: 'on this computer' },
+    { value: '0 B', label: 'video uploaded' },
+  ];
+  return (
+    <ul
+      aria-label="Right now"
+      data-testid="live-strip"
+      className="grid gap-px overflow-hidden rounded-[18px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4"
+    >
+      {stats.map((s) => (
+        <li key={s.label} className="bg-bg px-6 py-5">
+          {s.value === null ? (
+            <Skeleton className="h-9 w-24" />
+          ) : (
+            <p className="text-4xl font-bold leading-tight tracking-[-0.04em] tabular-nums">
+              {s.value}
+            </p>
+          )}
+          <p className="text-faint">{s.label}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Recordings() {
+  const { loaded, recordings } = useLibrary();
+  const sender = useSender();
+  const session = useSession();
+  const [query, setQuery] = useState('');
+  // `undefined`: nothing chosen yet, so the first row is open.
+  const [openId, setOpenId] = useState<string | null | undefined>(undefined);
+  const [sharing, setSharing] = useState<StoredRecording | null>(null);
+  const [signingIn, setSigningIn] = useState<StoredRecording | null>(null);
+
+  const { rows, ended } = useMemo(() => {
+    const local = new Set(recordings.map((r) => r.id));
+    const active = sender.links.filter((l) => l.status === 'active');
+    const rows = [
+      ...recordings.map((rec) => {
+        const link = active.find((l) => l.localRecordingId === rec.id);
+        return { id: rec.id, name: rec.name, rec, link };
+      }),
+      // Links whose video is in another browser.
+      ...active
+        .filter((l) => !local.has(l.localRecordingId))
+        .map((link) => ({ id: link.slug, name: link.title, rec: undefined, link })),
+    ];
+    return { rows, ended: sender.links.filter((l) => l.status !== 'active') };
+  }, [recordings, sender.links]);
+
+  const q = query.trim().toLowerCase();
+  const visible = q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows;
+  const share = (rec: StoredRecording) =>
+    session.status === 'signed-in' ? setSharing(rec) : setSigningIn(rec);
+
+  return (
+    <section aria-labelledby="lib-title" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 id="lib-title" className="text-[28px] font-bold">
+            Library
+          </h2>
+          <StorageLine />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative">
+            <span className="sr-only">Search recordings</span>
+            <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search recordings"
+              className="h-10 w-64 rounded-full border border-line pl-10 pr-4 text-sm placeholder:text-faint"
+            />
+          </label>
+          <KeepRecordingsButton />
+        </div>
+      </div>
+
+      {session.status === 'signed-in' && sender.linksError && (
+        <div role="status" className="rounded-[20px] bg-warn-soft px-5 py-4 text-warn">
+          <h3 className="font-semibold tracking-normal">Can&apos;t reach Cuecast right now</h3>
+          <p className="mt-1 text-sm">
+            Your recordings are safe in this browser. Link details may be out of date; retrying…
+          </p>
+        </div>
+      )}
+
+      {!loaded ? (
+        <div aria-busy="true" className="flex flex-col gap-4">
+          <span className="sr-only" role="status">
+            Loading your recordings…
+          </span>
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="flex items-center gap-4 rounded-[20px] border border-line p-3.5"
+            >
+              <Skeleton className="h-[63px] w-28 !rounded-xl" />
+              <div className="flex-1">
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="mt-2 h-3 w-32" />
+              </div>
+              <Skeleton className="h-8 w-24" />
+            </div>
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="border-t border-line pt-8">
+          <p className="max-w-xl text-[17px] leading-relaxed text-muted">
+            No recordings yet. They are saved in this browser and stay here until you delete them.
+          </p>
+          <Button className="mt-5" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+            Start your first recording
+          </Button>
+        </div>
+      ) : visible.length === 0 ? (
+        <p className="text-muted">No recordings match “{query}”.</p>
+      ) : (
+        <ul className="flex flex-col gap-4" data-testid="library">
+          {visible.map((r, i) => {
+            const open = openId === undefined ? i === 0 : openId === r.id;
+            return (
+              <li key={r.id}>
+                <RecordingRow
+                  rec={r.rec}
+                  link={r.link}
+                  open={open}
+                  onToggle={() => setOpenId(open ? null : r.id)}
+                  onShare={r.rec ? () => share(r.rec) : undefined}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {ended.length > 0 && !q && (
+        <EndedLinks>
+          {ended.map((link) => (
+            <li key={link.slug}>
+              <RecordingRow link={link} open={false} onToggle={() => {}} />
+            </li>
+          ))}
+        </EndedLinks>
+      )}
+
+      {sharing && <ShareDialog recording={sharing} onClose={() => setSharing(null)} />}
+      {signingIn && (
+        <SignInDialog
+          onClose={() => setSigningIn(null)}
+          onSignedIn={() => {
+            const rec = signingIn;
+            setSigningIn(null);
+            setSharing(rec);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function EndedLinks({ children }: { children: ReactNode }) {
+  return (
+    <div className="mt-6">
+      <h3 className="mb-3 text-lg font-semibold">Links that stopped working</h3>
+      <ul className="flex flex-col gap-3">{children}</ul>
+    </div>
+  );
+}

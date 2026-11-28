@@ -31,7 +31,7 @@ self.addEventListener('push', (event) => {
             : `Open Cuecast to send “${title}”. It's stored on this computer.`,
           tag: `cuecast-viewer-${data.slug}`,
           icon: '/icon-192.png',
-          data: { url: tabs.length ? '/dashboard' : '/' },
+          data: { url: '/library' },
         },
       );
     })(),
@@ -40,7 +40,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const url = (event.notification.data && event.notification.data.url) || '/library';
   event.waitUntil(
     (async () => {
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

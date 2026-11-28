@@ -1,8 +1,6 @@
-import type { Metadata } from 'next';
-import { Dashboard } from '@/components/Dashboard';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Dashboard', robots: { index: false } };
-
+/** The dashboard is part of the library now; keep old bookmarks working. */
 export default function DashboardPage() {
-  return <Dashboard />;
+  redirect('/library');
 }

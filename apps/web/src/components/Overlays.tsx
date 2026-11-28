@@ -31,7 +31,7 @@ export function SharingIndicator({ recording }: { recording: boolean }) {
         <span className="opacity-70">Keep this tab open so viewers can watch.</span>
       </span>
       <Link
-        href="/dashboard"
+        href="/library"
         className="rounded-full bg-bg/15 px-3.5 py-1.5 text-xs font-medium hover:bg-bg/25"
       >
         Manage

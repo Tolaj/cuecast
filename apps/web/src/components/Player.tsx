@@ -3,32 +3,51 @@
 import { fixDuration } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
 import { Spinner, cx } from '@cuecast/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChapterList, MarkerTrack } from './MarkerTrack';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { MarkerTrack } from './MarkerTrack';
+
+export interface Playback {
+  videoRef: RefObject<HTMLVideoElement | null>;
+  currentMs: number;
+  setCurrentMs: (ms: number) => void;
+  seek: (ms: number) => void;
+}
+
+/** Shared between the video and a chapter list placed elsewhere on the page. */
+export function usePlayback(): Playback {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [currentMs, setCurrentMs] = useState(0);
+  const seek = useCallback((ms: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.currentTime = ms / 1000;
+    void v.play().catch(() => {});
+  }, []);
+  return { videoRef, currentMs, setCurrentMs, seek };
+}
 
 /**
- * Video with marker ticks and a chapter list. Plays either a finished blob (it owns that object URL
- * and revokes it on unmount) or a live MediaSource URL that the caller owns (progressive playback).
+ * Video with marker ticks. Plays either a finished blob (it owns that object URL and revokes it on
+ * unmount) or a live MediaSource URL that the caller owns (progressive playback).
  */
 export function Player({
+  playback,
   blob,
   streamSrc,
   markers,
   durationMs,
   autoPlay = false,
   className,
-  footer,
 }: {
+  playback: Playback;
   blob?: Blob | undefined;
   streamSrc?: string | undefined;
   markers: Marker[];
   durationMs: number;
   autoPlay?: boolean;
   className?: string;
-  footer?: ReactNode;
 }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [currentMs, setCurrentMs] = useState(0);
+  const { videoRef } = playback;
   const [buffering, setBuffering] = useState(true);
 
   useEffect(() => {
@@ -45,24 +64,15 @@ export function Player({
       v.load();
       if (owned) URL.revokeObjectURL(owned);
     };
-  }, [blob, streamSrc, autoPlay]);
-
-  const seek = (ms: number) => {
-    const v = videoRef.current;
-    if (!v) return;
-    v.currentTime = ms / 1000;
-    void v.play().catch(() => {});
-  };
-
-  const hasChapters = markers.length > 0;
+  }, [blob, streamSrc, autoPlay, videoRef]);
 
   return (
-    <div className={cx('grid', hasChapters && 'lg:grid-cols-[1fr_300px]', className)}>
-      <div className="relative bg-black">
+    <div className={cx('overflow-hidden rounded-[20px] border border-line bg-black', className)}>
+      <div className="relative">
         {buffering && (
           <div
             role="status"
-            className="pointer-events-none absolute inset-x-0 top-0 z-10 grid aspect-video place-items-center text-white"
+            className="pointer-events-none absolute inset-0 z-10 grid place-items-center text-white"
           >
             <Spinner className="h-9 w-9" />
             <span className="sr-only">Loading video</span>
@@ -82,32 +92,18 @@ export function Player({
           onPlaying={() => setBuffering(false)}
           onSeeked={() => setBuffering(false)}
           onError={() => setBuffering(false)}
-          onTimeUpdate={(e) => setCurrentMs(e.currentTarget.currentTime * 1000)}
+          onTimeUpdate={(e) => playback.setCurrentMs(e.currentTarget.currentTime * 1000)}
         />
-        {hasChapters && (
-          <div className="px-4 pb-3 pt-1">
-            <MarkerTrack
-              markers={markers}
-              durationMs={durationMs}
-              currentMs={currentMs}
-              onSeek={seek}
-            />
-          </div>
-        )}
       </div>
-      {(hasChapters || footer) && (
-        <aside className="border-line lg:border-l">
-          {hasChapters && (
-            <>
-              <div className="flex items-center justify-between px-5 pb-2 pt-4">
-                <h3 className="text-sm font-semibold">Chapters</h3>
-                <span className="text-xs tabular-nums text-muted">{markers.length}</span>
-              </div>
-              <ChapterList markers={markers} currentMs={currentMs} onSeek={seek} />
-            </>
-          )}
-          {footer}
-        </aside>
+      {markers.length > 0 && (
+        <div className="px-4 pb-3 pt-1">
+          <MarkerTrack
+            markers={markers}
+            durationMs={durationMs}
+            currentMs={playback.currentMs}
+            onSeek={playback.seek}
+          />
+        </div>
       )}
     </div>
   );
