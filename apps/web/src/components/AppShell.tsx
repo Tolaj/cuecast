@@ -1,6 +1,7 @@
 'use client';
 
 import { requestPersistentStorage } from '@cuecast/core';
+import Link from 'next/link';
 import { useEffect, type ReactNode } from 'react';
 import { startBridge } from '@/lib/bridge-client';
 import { startSender } from '@/lib/sender';
@@ -32,6 +33,11 @@ export function AppShell({
     <>
       <AppHeader />
       {children}
+      <footer className="mx-auto flex max-w-[1180px] justify-end px-6 pb-8 text-[13px] text-muted">
+        <Link href="/privacy" className="rounded-md hover:text-ink hover:underline">
+          Privacy
+        </Link>
+      </footer>
       <SharingIndicator recording={recording} />
       <AgentPickerPrompt />
       <Toasts />

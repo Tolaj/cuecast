@@ -39,7 +39,7 @@ export function Settings() {
       <main
         id="main"
         tabIndex={-1}
-        className="outline-none mx-auto max-w-[1180px] px-6 pb-28 pt-14 sm:pt-20"
+        className="outline-none mx-auto max-w-[1180px] px-6 pb-20 pt-14 sm:pt-20"
       >
         <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">Settings</h1>
         <div className="mt-10 grid gap-10 md:grid-cols-[200px_minmax(0,1fr)] md:gap-16">

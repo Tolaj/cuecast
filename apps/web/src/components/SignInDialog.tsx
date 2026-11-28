@@ -145,6 +145,15 @@ export function SignInDialog({
         <Button variant="ghost" className="mt-3 w-full" onClick={onClose}>
           Not now
         </Button>
+        <p className="mt-2 text-center text-xs text-muted">
+          <a
+            href="/privacy"
+            target="_blank"
+            className="underline underline-offset-4 hover:text-ink"
+          >
+            Privacy policy
+          </a>
+        </p>
       </div>
     </Modal>
   );

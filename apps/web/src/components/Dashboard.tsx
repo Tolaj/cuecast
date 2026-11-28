@@ -19,7 +19,7 @@ export function Dashboard() {
       <main
         id="main"
         tabIndex={-1}
-        className="outline-none mx-auto max-w-[1180px] px-6 pb-28 pt-14 sm:pt-20"
+        className="outline-none mx-auto max-w-[1180px] px-6 pb-20 pt-14 sm:pt-20"
       >
         <DashboardBody />
       </main>
