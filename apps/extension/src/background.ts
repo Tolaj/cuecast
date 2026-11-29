@@ -255,6 +255,10 @@ listen('background', backgroundRequestSchema, async (msg) => {
       return desktopStreamId(msg.source);
     case 'auth.status':
       return { user: await currentUser() };
+    case 'site.list':
+      return toOffscreen({ target: 'offscreen', type: 'site.list' });
+    case 'site.chunk':
+      return toOffscreen({ ...msg, target: 'offscreen' });
     case 'auth.signIn': {
       const user = await signInWithGoogle();
       void syncOffscreen();

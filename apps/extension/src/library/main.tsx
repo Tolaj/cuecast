@@ -2,7 +2,6 @@ import {
   defaultRecordingName,
   downloadBlob,
   extFor,
-  fixDuration,
   formatBytes,
   formatDuration,
   getStorageUsage,
@@ -13,8 +12,8 @@ import {
   type StoredRecording,
 } from '@cuecast/core';
 import type { Link, Me } from '@cuecast/protocol';
-import { Button, Chip, CloseIcon, Logo, ProgressBar, SkipLink, cx, AgentIcon } from '@cuecast/ui';
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { Button, Chip, Logo, ProgressBar, SkipLink, cx, AgentIcon } from '@cuecast/ui';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN, WEB_ORIGIN } from '../shared/config';
 import { call } from '../shared/messages';
@@ -27,7 +26,6 @@ function Library() {
   const { loaded, recordings, reload } = useRecordings([state.recording]);
   const [links, setLinks] = useState<Link[]>([]);
   const [usage, setUsage] = useState<StorageUsage | null>(null);
-  const [playing, setPlaying] = useState<StoredRecording | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const refreshLinks = () =>
@@ -168,7 +166,7 @@ function Library() {
                   link={links.find((l) => l.localRecordingId === rec.id && l.status === 'active')}
                   signedIn={!!auth.user}
                   onSignIn={signIn}
-                  onPlay={() => setPlaying(rec)}
+                  onPlay={() => openOnWeb(rec.id)}
                   onChanged={() => {
                     reload();
                     refreshLinks();
@@ -181,7 +179,6 @@ function Library() {
         )}
       </main>
 
-      {playing && <PlayerDialog rec={playing} onClose={() => setPlaying(null)} />}
       {toast && (
         <div
           role="status"
@@ -440,70 +437,13 @@ function Recovery({ onRecovered }: { onRecovered: () => void }) {
   );
 }
 
-function PlayerDialog({ rec, onClose }: { rec: StoredRecording; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-    const v = videoRef.current;
-    if (!v) return;
-    const url = URL.createObjectURL(rec.blob);
-    fixDuration(v);
-    v.src = url;
-    void v.play().catch(() => {});
-    return () => {
-      v.pause();
-      URL.revokeObjectURL(url);
-    };
-  }, [rec]);
-  return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      aria-labelledby="player-title"
-      className="m-auto w-[min(960px,calc(100vw-48px))] max-w-none overflow-hidden rounded-[28px] bg-surface p-0 text-ink shadow-[0_32px_80px_-24px_rgb(30_15_5/0.45)] backdrop:bg-black/60"
-    >
-      <div className="flex items-center gap-3 border-b border-line px-5 py-3">
-        <h2 id="player-title" className="truncate text-[15px] font-semibold">
-          {rec.name}
-        </h2>
-        <button
-          type="button"
-          onClick={() => ref.current?.close()}
-          aria-label="Close"
-          className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-raised"
-        >
-          <CloseIcon />
-        </button>
-      </div>
-      <video ref={videoRef} controls playsInline className="aspect-video w-full bg-black" />
-      {rec.markers.length > 0 && (
-        <ol className="max-h-48 overflow-y-auto px-3 py-2 text-sm">
-          {rec.markers.map((m, i) => (
-            <li key={`${m.atMs}-${i}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  const v = videoRef.current;
-                  if (v) v.currentTime = m.atMs / 1000;
-                }}
-                className="flex w-full gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-raised"
-              >
-                <span className="w-10 shrink-0 text-xs leading-5 tabular-nums text-muted">
-                  {formatDuration(m.atMs)}
-                </span>
-                {m.label}
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
-    </dialog>
-  );
-}
-
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Library />
   </StrictMode>,
 );
+
+/** Recordings play on the Cuecast website, which reads them from this extension. */
+function openOnWeb(id: string): void {
+  void chrome.tabs.create({ url: `${WEB_ORIGIN}/library/ext/${encodeURIComponent(id)}` });
+}

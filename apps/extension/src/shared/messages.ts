@@ -36,6 +36,19 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rec.resume') }),
   z.object({ type: z.literal('rec.stop') }),
   z.object({ type: z.literal('rec.discard') }),
+  /** For the Cuecast website (through the site bridge): the recordings stored here. */
+  z.object({ type: z.literal('site.list') }),
+  /** For the website: part of one recording's video, base64. */
+  z.object({
+    type: z.literal('site.chunk'),
+    id: z.string().min(1).max(64),
+    offset: z.number().int().nonnegative(),
+    length: z
+      .number()
+      .int()
+      .positive()
+      .max(4 * 1024 * 1024),
+  }),
   z.object({ type: z.literal('rec.marker'), label: z.string().max(200).optional() }),
   z.object({ type: z.literal('state') }),
   z.object({ type: z.literal('share'), recordingId: z.string().min(1).max(64) }),
@@ -79,6 +92,18 @@ export const backgroundRequestSchema = z.discriminatedUnion('type', [
   /** Shows Chrome's picker for the given surfaces; the stream id is usable by the offscreen document. */
   z.object({ type: z.literal('desktopStreamId'), source: captureSourceSchema }),
   z.object({ type: z.literal('auth.status') }),
+  /** From the site bridge on the Cuecast website, passed on to the offscreen document. */
+  z.object({ type: z.literal('site.list') }),
+  z.object({
+    type: z.literal('site.chunk'),
+    id: z.string().min(1).max(64),
+    offset: z.number().int().nonnegative(),
+    length: z
+      .number()
+      .int()
+      .positive()
+      .max(4 * 1024 * 1024),
+  }),
   z.object({ type: z.literal('auth.signIn') }),
   z.object({ type: z.literal('auth.testSignIn'), email: z.string().email() }),
   z.object({ type: z.literal('auth.signOut') }),

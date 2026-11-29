@@ -3,7 +3,7 @@ import { BRIDGE_DEFAULT_PORT, type Me } from '@cuecast/protocol';
 import { Button, Logo, MarkerIcon, PauseIcon, PlayIcon, cx, Skeleton } from '@cuecast/ui';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { TEST_LOGIN } from '../shared/config';
+import { TEST_LOGIN, WEB_ORIGIN } from '../shared/config';
 import { call, type ExtState } from '../shared/messages';
 import { useAuth, useExtState, useObjectUrl, usePref, useRecordings } from '../ui/hooks';
 import '../ui/styles.css';
@@ -379,6 +379,7 @@ function Recent() {
         {recordings.slice(0, 3).map((r) => (
           <RecentItem
             key={r.id}
+            id={r.id}
             name={r.name}
             durationMs={r.durationMs}
             size={r.size}
@@ -390,13 +391,24 @@ function Recent() {
   );
 }
 
-function RecentItem(props: { name: string; durationMs: number; size: number; thumb: Blob | null }) {
+function RecentItem(props: {
+  id: string;
+  name: string;
+  durationMs: number;
+  size: number;
+  thumb: Blob | null;
+}) {
   const thumb = useObjectUrl(props.thumb);
   return (
     <li>
       <button
         type="button"
-        onClick={openLibrary}
+        onClick={() => {
+          void chrome.tabs.create({
+            url: `${WEB_ORIGIN}/library/ext/${encodeURIComponent(props.id)}`,
+          });
+          window.close();
+        }}
         className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-raised"
       >
         <span

@@ -17,10 +17,11 @@ function storeManifest(): Plugin {
     name: 'cuecast-store-manifest',
     apply: 'build',
     closeBundle() {
-      if (!STORE_BUILD) return;
       const path = resolve(__dirname, OUT_DIR, 'manifest.json');
       const manifest = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-      delete manifest.key;
+      // The site bridge runs only on the Cuecast website this build talks to.
+      manifest.content_scripts = [{ matches: [`${webOrigin()}/*`], js: ['site-bridge.js'] }];
+      if (STORE_BUILD) delete manifest.key;
       writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
     },
   };
@@ -30,6 +31,13 @@ function storeManifest(): Plugin {
 // the MCP bridge live here because service workers can't run MediaRecorder or WebRTC), and the
 // pages (popup, library, one-time microphone permission). The worker must keep a fixed name because the manifest points at it.
 const repoRoot = resolve(__dirname, '../..');
+
+/** The website this build talks to, as in src/shared/config.ts. */
+function webOrigin(): string {
+  const fromEnv =
+    process.env.VITE_WEB_ORIGIN ?? loadEnv('production', repoRoot, '').VITE_WEB_ORIGIN;
+  return (fromEnv || 'http://localhost:3000').replace(/\/$/, '');
+}
 
 export default defineConfig(({ mode }) => ({
   root: resolve(__dirname, 'src'),
@@ -58,10 +66,13 @@ export default defineConfig(({ mode }) => ({
         library: resolve(__dirname, 'src/library.html'),
         permission: resolve(__dirname, 'src/permission.html'),
         controls: resolve(__dirname, 'src/controls.html'),
+        'site-bridge': resolve(__dirname, 'src/site-bridge.ts'),
       },
       output: {
         entryFileNames: (chunk) =>
-          chunk.name === 'background' ? 'background.js' : 'assets/[name]-[hash].js',
+          chunk.name === 'background' || chunk.name === 'site-bridge'
+            ? `${chunk.name}.js`
+            : 'assets/[name]-[hash].js',
       },
     },
   },

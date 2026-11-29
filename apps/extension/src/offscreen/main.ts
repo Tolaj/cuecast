@@ -62,6 +62,26 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
       const rec = await stopRecording();
       return rec ? { id: rec.id, name: rec.name } : null;
     }
+    case 'site.list':
+      return Promise.all(
+        (await store.list()).map(async (r) => ({
+          id: r.id,
+          name: r.name,
+          createdAt: r.createdAt,
+          durationMs: r.durationMs,
+          size: r.size,
+          mime: r.mime,
+          codecMime: r.codecMime,
+          markers: r.markers,
+          thumb: r.thumb ? await dataUrl(r.thumb) : null,
+        })),
+      );
+    case 'site.chunk': {
+      const rec = await store.get(msg.id);
+      if (!rec) throw new Error('That recording is no longer in the extension.');
+      const part = rec.blob.slice(msg.offset, msg.offset + msg.length);
+      return { size: rec.size, data: await base64(part) };
+    }
     case 'rec.discard':
       discardRecording();
       return state();
@@ -114,3 +134,17 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
 
 connectBridge();
 void sync();
+
+function dataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error ?? new Error('Could not read the thumbnail'));
+    r.readAsDataURL(blob);
+  });
+}
+
+async function base64(blob: Blob): Promise<string> {
+  const url = await dataUrl(blob);
+  return url.slice(url.indexOf(',') + 1);
+}
