@@ -57,6 +57,7 @@ export default defineConfig(({ mode }) => ({
         popup: resolve(__dirname, 'src/popup.html'),
         library: resolve(__dirname, 'src/library.html'),
         permission: resolve(__dirname, 'src/permission.html'),
+        controls: resolve(__dirname, 'src/controls.html'),
       },
       output: {
         entryFileNames: (chunk) =>

@@ -35,6 +35,7 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rec.pause') }),
   z.object({ type: z.literal('rec.resume') }),
   z.object({ type: z.literal('rec.stop') }),
+  z.object({ type: z.literal('rec.discard') }),
   z.object({ type: z.literal('rec.marker'), label: z.string().max(200).optional() }),
   z.object({ type: z.literal('state') }),
   z.object({ type: z.literal('share'), recordingId: z.string().min(1).max(64) }),

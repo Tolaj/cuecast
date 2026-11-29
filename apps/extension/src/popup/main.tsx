@@ -227,8 +227,10 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
 }
 
 type Run = (fn: () => Promise<unknown>) => Promise<void>;
-const send = (run: Run, type: 'rec.pause' | 'rec.resume' | 'rec.marker' | 'rec.stop') =>
-  run(() => call({ target: 'offscreen', type }));
+const send = (
+  run: Run,
+  type: 'rec.pause' | 'rec.resume' | 'rec.marker' | 'rec.stop' | 'rec.discard',
+) => run(() => call({ target: 'offscreen', type }));
 
 function Live({ state, run }: { state: ExtState; run: Run }) {
   return (
@@ -247,6 +249,17 @@ function Live({ state, run }: { state: ExtState; run: Run }) {
       <Button variant="ink" className="h-12 w-full" onClick={() => void send(run, 'rec.stop')}>
         Stop and save
       </Button>
+      <button
+        type="button"
+        onClick={() => {
+          if (window.confirm('Discard this recording? Nothing will be saved.')) {
+            void send(run, 'rec.discard');
+          }
+        }}
+        className="-mt-1 self-center rounded text-[13px] text-muted hover:text-ink"
+      >
+        Discard
+      </button>
     </>
   );
 }

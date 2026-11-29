@@ -40,6 +40,8 @@ let recorder: ScreenRecorder | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
 let pendingTitle: string | undefined;
 const stopWaiters: ((r: StoredRecording | null) => void)[] = [];
+/** Set while the person throws the current recording away: stopping then saves nothing. */
+let discarding = false;
 let crash: { id: string; chain: Promise<void>; release: () => void } | null = null;
 
 export function onRecordingChange(fn: (s: RecordingStatus) => void): void {
@@ -101,6 +103,13 @@ function getRecorder(): ScreenRecorder {
       const c = crash;
       crash = null;
       set({ markers: [], elapsedMs: 0, agent: null });
+      if (discarding) {
+        discarding = false;
+        // Drop the crash copy too, so it isn't offered for recovery later.
+        if (c) void c.chain.then(() => store.deletePending(c.id)).catch(() => {});
+        for (const w of stopWaiters.splice(0)) w(null);
+        return;
+      }
       void persist(result, title)
         .catch(() => null)
         .then(async (rec) => {
@@ -216,6 +225,15 @@ export function addMarker(label?: string): Marker {
 
 export const pauseRecording = () => live().pause();
 export const resumeRecording = () => live().resume();
+
+/** Stops without saving anything. */
+export function discardRecording(): void {
+  const r = live();
+  discarding = true;
+  void r.stop().catch(() => {
+    discarding = false;
+  });
+}
 
 export function stopRecording(): Promise<StoredRecording | null> {
   const r = live();

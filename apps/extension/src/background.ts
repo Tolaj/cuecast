@@ -331,6 +331,54 @@ worker.addEventListener('push', (event) => {
   event.waitUntil(toOffscreen({ target: 'offscreen', type: 'signal.wake' }).catch(() => undefined));
 });
 
+// ---------- Floating controls ----------
+
+const CONTROLS_W = 400;
+const CONTROLS_H = 170;
+let controlsBusy: Promise<void> = Promise.resolve();
+
+/**
+ * While a recording runs, a small window holds its controls. It's a separate window, so a tab
+ * recording never captures it; from there it can float above everything ("Keep on top").
+ */
+function syncControlsWindow(live: boolean): Promise<void> {
+  controlsBusy = controlsBusy.then(async () => {
+    const { controlsWindowId } = (await chrome.storage.session.get('controlsWindowId')) as {
+      controlsWindowId?: number;
+    };
+    const open =
+      controlsWindowId !== undefined &&
+      (await chrome.windows.get(controlsWindowId).then(
+        () => true,
+        () => false,
+      ));
+    if (live && !open) {
+      const near = await chrome.windows.getLastFocused().catch(() => null);
+      const base: chrome.windows.CreateData = {
+        url: chrome.runtime.getURL('controls.html'),
+        type: 'popup',
+        width: CONTROLS_W,
+        height: CONTROLS_H,
+        focused: false,
+      };
+      // Top right of the browser window; Chrome refuses spots it thinks are off screen, so fall
+      // back to letting it choose.
+      const placed =
+        near?.left !== undefined && near.width !== undefined && near.top !== undefined
+          ? { left: near.left + near.width - CONTROLS_W - 24, top: near.top + 96 }
+          : {};
+      const win = await chrome.windows
+        .create({ ...base, ...placed })
+        .catch(() => chrome.windows.create(base));
+      await chrome.storage.session.set({ controlsWindowId: win?.id });
+    } else if (!live && open) {
+      await chrome.windows.remove(controlsWindowId).catch(() => {});
+      await chrome.storage.session.remove('controlsWindowId');
+    }
+  });
+  return controlsBusy.catch(() => {});
+}
+
 // Badge mirrors the recorder state broadcast by the offscreen document.
 chrome.runtime.onMessage.addListener((raw: unknown) => {
   const msg = raw as { target?: string; type?: string; state?: unknown };
@@ -338,6 +386,7 @@ chrome.runtime.onMessage.addListener((raw: unknown) => {
   const state = extStateSchema.safeParse(msg.state);
   if (!state.success) return false;
   const live = state.data.recording === 'recording' || state.data.recording === 'paused';
+  void syncControlsWindow(live);
   void chrome.action.setBadgeText({
     text: live ? (state.data.recording === 'paused' ? '❚❚' : 'REC') : '',
   });

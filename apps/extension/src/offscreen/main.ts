@@ -9,6 +9,7 @@ import {
   resumeRecording,
   startRecording,
   stopRecording,
+  discardRecording,
   store,
 } from './recording';
 import {
@@ -61,6 +62,9 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
       const rec = await stopRecording();
       return rec ? { id: rec.id, name: rec.name } : null;
     }
+    case 'rec.discard':
+      discardRecording();
+      return state();
     case 'rec.marker':
       addMarker(msg.label);
       return state();
