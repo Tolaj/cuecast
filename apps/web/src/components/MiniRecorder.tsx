@@ -5,6 +5,7 @@ import { MarkerIcon, PauseIcon, PlayIcon, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useRecorder } from '@/lib/use-recorder';
+import { KeepOnTopButton } from './FloatingControls';
 
 const iconButton =
   'grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line hover:bg-raised';
@@ -62,6 +63,7 @@ export function MiniRecorder() {
       >
         <MarkerIcon />
       </button>
+      <KeepOnTopButton className="hidden sm:block" />
       <button
         type="button"
         onClick={recorder.stop}

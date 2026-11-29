@@ -5,6 +5,7 @@ import { Button, Kbd, MarkerIcon, PauseIcon, PlayIcon, Spinner, cx } from '@cuec
 import { useEffect, useRef, useState } from 'react';
 import { liveVideoTrack } from '@/lib/recording';
 import type { RecorderApi } from '@/lib/use-recorder';
+import { KeepOnTopButton } from '../FloatingControls';
 
 const SOURCES: { value: CaptureSource; label: string }[] = [
   { value: 'tab', label: 'Tab' },
@@ -151,6 +152,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
             >
               Discard
             </Button>
+            <KeepOnTopButton className="ml-auto h-10" />
           </div>
         </div>
         <LivePreview paused={paused} />
