@@ -26,7 +26,7 @@ function closeFloating(): void {
 }
 
 /** Opens the recording controls in a small window that floats above every tab and app. */
-async function openFloating(): Promise<void> {
+export async function openFloating(): Promise<void> {
   const api = pipApi();
   if (!api || floating) return;
   const win = await api.requestWindow({ width: 420, height: 76 });
@@ -70,10 +70,12 @@ const iconButton =
 function FloatingBar() {
   const recorder = useRecorder();
   const paused = recorder.state === 'paused';
-  const live = recorder.state === 'recording' || paused;
+  const starting = recorder.state === 'starting';
+  const idle = recorder.state === 'idle';
+  // Closes when the recording ends, or when nothing was chosen to share.
   useEffect(() => {
-    if (!live) closeFloating();
-  }, [live]);
+    if (idle) closeFloating();
+  }, [idle]);
   return (
     <div className="flex h-screen items-center gap-2 bg-surface px-3 text-ink">
       <span
@@ -84,13 +86,18 @@ function FloatingBar() {
         aria-hidden="true"
       />
       <span className="sr-only">{paused ? 'Paused' : 'Recording'}</span>
-      <span className="mr-auto font-mono text-base font-medium tabular-nums">
-        {formatDuration(recorder.elapsedMs)}
-      </span>
+      {starting ? (
+        <span className="mr-auto text-[13px] text-muted">Choose what to share…</span>
+      ) : (
+        <span className="mr-auto font-mono text-base font-medium tabular-nums">
+          {formatDuration(recorder.elapsedMs)}
+        </span>
+      )}
       <button
         type="button"
         aria-label={paused ? 'Resume' : 'Pause'}
         title={paused ? 'Resume' : 'Pause'}
+        disabled={starting}
         onClick={paused ? recorder.resume : recorder.pause}
         className={iconButton}
       >
@@ -100,6 +107,7 @@ function FloatingBar() {
         type="button"
         aria-label="Add marker"
         title="Add marker"
+        disabled={starting}
         onClick={() => recorder.addMarker()}
         className={iconButton}
       >
@@ -107,6 +115,7 @@ function FloatingBar() {
       </button>
       <button
         type="button"
+        disabled={starting}
         onClick={recorder.stop}
         className="h-9 shrink-0 whitespace-nowrap rounded-full bg-ink px-4 text-[13px] font-semibold text-bg hover:opacity-85"
       >

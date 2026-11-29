@@ -5,7 +5,7 @@ import { Button, Kbd, MarkerIcon, PauseIcon, PlayIcon, Spinner, cx } from '@cuec
 import { useEffect, useRef, useState } from 'react';
 import { liveVideoTrack } from '@/lib/recording';
 import type { RecorderApi } from '@/lib/use-recorder';
-import { KeepOnTopButton } from '../FloatingControls';
+import { KeepOnTopButton, openFloating } from '../FloatingControls';
 
 const SOURCES: { value: CaptureSource; label: string }[] = [
   { value: 'tab', label: 'Tab' },
@@ -67,7 +67,11 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           aria-busy={starting || undefined}
           onClick={async () => {
             setStarting(true);
-            await recorder.start({ source, systemAudio, mic });
+            const started = recorder.start({ source, systemAudio, mic });
+            // Float the controls right away (this click is what lets Chrome do it), so they're
+            // there when you switch to the tab, window or app you're recording.
+            void openFloating().catch(() => {});
+            await started;
             setStarting(false);
           }}
           className="ml-auto inline-flex h-11 items-center gap-2.5 rounded-full bg-ink px-6 text-sm font-semibold text-bg hover:opacity-85 disabled:opacity-50"
