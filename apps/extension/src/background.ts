@@ -381,8 +381,8 @@ worker.addEventListener('push', (event) => {
 
 // ---------- Floating controls ----------
 
-const CONTROLS_W = 400;
-const CONTROLS_H = 170;
+const CONTROLS_W = 260;
+const CONTROLS_H = 80;
 let controlsBusy: Promise<void> = Promise.resolve();
 
 /**
