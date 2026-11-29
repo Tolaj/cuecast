@@ -89,8 +89,6 @@ export const backgroundRequestSchema = z.discriminatedUnion('type', [
   }),
   /** From the offscreen bridge: an agent asked to record the active tab. */
   z.object({ type: z.literal('tabStreamId') }),
-  /** Shows Chrome's picker for the given surfaces; the stream id is usable by the offscreen document. */
-  z.object({ type: z.literal('desktopStreamId'), source: captureSourceSchema }),
   z.object({ type: z.literal('auth.status') }),
   /** From the site bridge on the Cuecast website, passed on to the offscreen document. */
   z.object({ type: z.literal('site.list') }),

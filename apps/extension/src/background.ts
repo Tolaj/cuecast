@@ -190,40 +190,87 @@ async function tabStreamId(tabId?: number): Promise<{ streamId: string; tabId: n
     throw Object.assign(new Error('No active tab'), { code: 'needs-user-gesture' });
   try {
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: id });
+    void showCursor(id);
     return { streamId, tabId: id };
   } catch (e) {
     throw Object.assign(new Error((e as Error).message), { code: 'needs-user-gesture' });
   }
 }
 
-const S = chrome.desktopCapture.DesktopCaptureSourceType;
-const DESKTOP_SOURCES: Record<
-  'tab' | 'window' | 'screen',
-  chrome.desktopCapture.DesktopCaptureSourceType[]
-> = {
-  tab: [S.TAB, S.AUDIO],
-  window: [S.WINDOW, S.SCREEN],
-  screen: [S.SCREEN, S.WINDOW, S.AUDIO],
-};
-
 /**
- * Chrome's own picker. Without a target tab the stream id is usable only by this extension, which
- * is exactly where it's consumed: the offscreen document.
+ * Chrome's tab capture leaves the mouse pointer out, so while a tab is recorded we draw one on the
+ * page itself. It sits exactly under the real pointer and is removed when the recording ends.
  */
-function desktopStreamId(
-  source: 'tab' | 'window' | 'screen',
-): Promise<{ streamId: string; canRequestAudio: boolean }> {
-  return new Promise((resolve, reject) => {
-    chrome.desktopCapture.chooseDesktopMedia(DESKTOP_SOURCES[source], (streamId, options) => {
-      if (!streamId) {
-        reject(
-          Object.assign(new Error('Nothing was chosen to record.'), { code: 'picker-cancelled' }),
-        );
-        return;
-      }
-      resolve({ streamId, canRequestAudio: !!options?.canRequestAudioTrack });
+async function showCursor(tabId: number): Promise<void> {
+  await chrome.storage.session.set({ cursorTabId: tabId });
+  await chrome.scripting
+    .executeScript({
+      target: { tabId },
+      func: () => {
+        const w = window as unknown as { __cuecastCursor?: { remove: () => void } };
+        if (w.__cuecastCursor) return;
+        const host = document.createElement('div');
+        host.style.cssText =
+          'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none';
+        const root = host.attachShadow({ mode: 'closed' });
+        root.innerHTML = `<style>
+          .c{position:fixed;left:0;top:0;width:22px;height:22px;transform:translate(-100px,-100px);will-change:transform}
+          .r{position:fixed;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;
+             border:2px solid rgba(209,26,26,.9);opacity:0;transform:scale(.4)}
+          .r.on{animation:p .45s ease-out}
+          @keyframes p{from{opacity:1;transform:scale(.4)}to{opacity:0;transform:scale(1.4)}}
+        </style>
+        <svg class="c" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2l14 9-6.2 1.4L14 19l-2.6 1.2-3.2-6.6L3 18z"
+          fill="#0a0a0a" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <span class="r"></span>`;
+        const cursor = root.querySelector('.c') as SVGElement;
+        const ring = root.querySelector('.r') as HTMLElement;
+        const move = (e: PointerEvent) => {
+          cursor.style.transform = `translate(${e.clientX - 3}px,${e.clientY - 2}px)`;
+        };
+        const leave = () => (cursor.style.transform = 'translate(-100px,-100px)');
+        const click = (e: PointerEvent) => {
+          ring.style.left = `${e.clientX}px`;
+          ring.style.top = `${e.clientY}px`;
+          ring.classList.remove('on');
+          void ring.offsetWidth;
+          ring.classList.add('on');
+        };
+        addEventListener('pointermove', move, true);
+        addEventListener('pointerdown', click, true);
+        document.documentElement.addEventListener('pointerleave', leave);
+        document.documentElement.append(host);
+        w.__cuecastCursor = {
+          remove: () => {
+            removeEventListener('pointermove', move, true);
+            removeEventListener('pointerdown', click, true);
+            document.documentElement.removeEventListener('pointerleave', leave);
+            host.remove();
+            delete w.__cuecastCursor;
+          },
+        };
+      },
+    })
+    .catch(() => {
+      // Pages Chrome won't let extensions touch (the Web Store, chrome:// pages): no drawn pointer.
     });
-  });
+}
+
+async function hideCursor(): Promise<void> {
+  const { cursorTabId } = (await chrome.storage.session.get('cursorTabId')) as {
+    cursorTabId?: number;
+  };
+  if (cursorTabId === undefined) return;
+  await chrome.storage.session.remove('cursorTabId');
+  await chrome.scripting
+    .executeScript({
+      target: { tabId: cursorTabId },
+      func: () =>
+        (
+          window as unknown as { __cuecastCursor?: { remove: () => void } }
+        ).__cuecastCursor?.remove(),
+    })
+    .catch(() => {});
 }
 
 // ---------- Messages ----------
@@ -232,14 +279,13 @@ listen('background', backgroundRequestSchema, async (msg) => {
   switch (msg.type) {
     case 'record': {
       // "This tab" from the popup: tabCapture, no picker (the popup click grants activeTab).
+      // A window or the screen: the recorder asks Chrome's own share picker (getDisplayMedia).
+      // chooseDesktopMedia can't be used here: from the worker it has no window to show in, and a
+      // pick made in another page can't be used by the recorder.
       const capture =
         msg.source === 'tab'
           ? { streamId: (await tabStreamId(msg.tabId)).streamId, streamKind: 'tab' as const }
-          : await desktopStreamId(msg.source).then((d) => ({
-              streamId: d.streamId,
-              streamKind: 'desktop' as const,
-              canRequestAudio: d.canRequestAudio,
-            }));
+          : {};
       return toOffscreen({
         target: 'offscreen',
         type: 'rec.start',
@@ -251,8 +297,6 @@ listen('background', backgroundRequestSchema, async (msg) => {
     }
     case 'tabStreamId':
       return tabStreamId();
-    case 'desktopStreamId':
-      return desktopStreamId(msg.source);
     case 'auth.status':
       return { user: await currentUser() };
     case 'site.list':
@@ -393,6 +437,7 @@ chrome.runtime.onMessage.addListener((raw: unknown) => {
   if (!state.success) return false;
   const live = state.data.recording === 'recording' || state.data.recording === 'paused';
   void syncControlsWindow(live);
+  if (!live && state.data.recording === 'idle') void hideCursor();
   void chrome.action.setBadgeText({
     text: live ? (state.data.recording === 'paused' ? '❚❚' : 'REC') : '',
   });

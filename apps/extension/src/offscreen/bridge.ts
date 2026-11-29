@@ -185,30 +185,14 @@ const handlers: Handlers = {
     };
   },
   async start(p) {
-    // A tab the user has invoked Cuecast on records without a picker; anything else uses Chrome's.
-    let capture: {
-      streamId: string;
-      streamKind: 'tab' | 'desktop';
-      canRequestAudio?: boolean;
-    } | null = null;
-    if (p.source === 'tab') {
-      capture = await call<{ streamId: string }>({ target: 'background', type: 'tabStreamId' })
-        .then((r) => ({ streamId: r.streamId, streamKind: 'tab' as const }))
-        .catch(() => null);
-    }
-    if (!capture) {
-      const d = await call<{ streamId: string; canRequestAudio: boolean }>({
-        target: 'background',
-        type: 'desktopStreamId',
-        source: p.source,
-      }).catch((e: Error & { code?: string }) => {
-        throw new HandlerError(
-          e.code === 'picker-cancelled' ? 'picker-cancelled' : 'internal',
-          e.message,
-        );
-      });
-      capture = { streamId: d.streamId, streamKind: 'desktop', canRequestAudio: d.canRequestAudio };
-    }
+    // A tab the user has invoked Cuecast on records without a picker; anything else (or a tab
+    // Chrome won't hand over) goes through Chrome's own share picker.
+    const capture =
+      p.source === 'tab'
+        ? await call<{ streamId: string }>({ target: 'background', type: 'tabStreamId' })
+            .then((r) => ({ streamId: r.streamId, streamKind: 'tab' as const }))
+            .catch(() => ({}))
+        : {};
     await startRecording({
       source: p.source,
       ...capture,
