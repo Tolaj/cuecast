@@ -94,18 +94,17 @@ test('recording controls follow you to other pages', async ({ browser }) => {
   await ctx.close();
 });
 
-test('Keep on top floats the controls above other windows', async ({ browser }) => {
+test('starting a recording floats the controls above other windows', async ({ browser }) => {
   const ctx = await browser.newContext();
   const target = await ctx.newPage();
   await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
   const app = await ctx.newPage();
   await app.goto('/library');
-  await app.getByRole('button', { name: 'Start recording' }).click();
-  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
   const opened = ctx.waitForEvent('page');
-  await app.getByRole('button', { name: 'Keep on top' }).click();
+  await app.getByRole('button', { name: 'Start recording' }).click();
   const pip = await opened;
-  await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeVisible();
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
+  await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
   await expect(app.getByRole('button', { name: 'Stop floating' })).toBeVisible();
   await pip.getByRole('button', { name: 'Stop and save' }).click();
   await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
