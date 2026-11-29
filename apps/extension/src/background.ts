@@ -363,7 +363,9 @@ function syncControlsWindow(live: boolean): Promise<void> {
         type: 'popup',
         width: CONTROLS_W,
         height: CONTROLS_H,
-        focused: false,
+        // In front, so it can't open hidden behind the browser (macOS puts unfocused new windows
+        // at the back). From there, "Keep on top" floats it above everything.
+        focused: true,
       };
       // Top right of the browser window; Chrome refuses spots it thinks are off screen, so fall
       // back to letting it choose.

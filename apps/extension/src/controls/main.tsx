@@ -26,7 +26,14 @@ function Controls({ floating, onPin }: { floating: boolean; onPin?: () => void }
   const paused = state.recording === 'paused';
   const live = state.recording === 'recording' || paused;
   return (
-    <main className="flex h-screen flex-col justify-center gap-3 bg-surface px-4 text-ink">
+    <main
+      className="flex h-screen flex-col justify-center gap-3 bg-surface px-4 text-ink"
+      // The first click anywhere floats the controls above every window (Chrome only allows that
+      // after a click). Stop and Discard end the recording, so they don't.
+      onPointerDownCapture={(e) => {
+        if (!floating && onPin && !(e.target as HTMLElement).closest('[data-no-pin]')) onPin();
+      }}
+    >
       <div className="flex items-center gap-2.5">
         <span
           className={cx(
@@ -78,6 +85,7 @@ function Controls({ floating, onPin }: { floating: boolean; onPin?: () => void }
         <button
           type="button"
           disabled={!live}
+          data-no-pin
           onClick={() => send('rec.stop')}
           className="h-9 whitespace-nowrap rounded-full bg-ink px-4 text-[13px] font-semibold text-bg hover:opacity-85"
         >
@@ -86,6 +94,7 @@ function Controls({ floating, onPin }: { floating: boolean; onPin?: () => void }
         <button
           type="button"
           disabled={!live}
+          data-no-pin
           onClick={() => {
             if (window.confirm('Discard this recording? Nothing will be saved.')) {
               send('rec.discard');
@@ -106,21 +115,31 @@ function Controls({ floating, onPin }: { floating: boolean; onPin?: () => void }
   );
 }
 
+let pinning = false;
+
 function App() {
   const [pinned, setPinned] = useState(false);
 
   /** Moves the controls into an always-on-top window and tucks this one away. */
   const pin = async () => {
-    if (!pipApi) return;
-    const pip = await pipApi.requestWindow({ width: 380, height: 140 });
+    if (!pipApi || pinning || pipApi.window) return;
+    pinning = true;
+    const pip = await pipApi.requestWindow({ width: 380, height: 140 }).finally(() => {
+      pinning = false;
+    });
+    // Same styles; links get absolute URLs because the new window has no base URL.
     for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) {
-      pip.document.head.append(node.cloneNode(true));
+      const copy = node.cloneNode(true) as HTMLElement;
+      if (copy instanceof HTMLLinkElement) copy.href = (node as HTMLLinkElement).href;
+      pip.document.head.append(copy);
     }
     const mount = pip.document.createElement('div');
     pip.document.body.style.margin = '0';
     pip.document.body.append(mount);
     const root = createRoot(mount);
     root.render(<Controls floating />);
+    // Let the click that floated it finish here first (it may be Pause or Add marker).
+    await new Promise((r) => setTimeout(r, 400));
     setPinned(true);
     const self = await chrome.windows.getCurrent();
     if (self.id !== undefined) await chrome.windows.update(self.id, { state: 'minimized' });
