@@ -221,6 +221,37 @@ test.describe('Chrome extension', () => {
     }
   });
 
+  test('the website lists and plays recordings stored in the extension', async () => {
+    const ctx = await launchWithExtension();
+    try {
+      const ext = await extensionPage(ctx);
+      const size = 5 * 1024 * 1024 + 3;
+      const { id } = await send<{ id: string }>(ext, {
+        target: 'offscreen',
+        type: 'e2e.seed',
+        size,
+        name: 'Made in the extension',
+      });
+
+      // Clicking it in the extension opens it on the website.
+      await ext.goto(`chrome-extension://${EXT_ID}/library.html`);
+      const opened = ctx.waitForEvent('page');
+      await ext.getByRole('button', { name: 'Play Made in the extension' }).click();
+      const web = await opened;
+      await web.waitForURL(`**/library/ext/${id}`);
+      await expect(web.getByRole('heading', { name: 'Made in the extension' })).toBeVisible();
+      // The whole file came across from the extension.
+      await expect(web.getByRole('button', { name: 'Download' })).toBeVisible({ timeout: 30_000 });
+
+      // And the website's library lists it.
+      await web.goto('/library');
+      const list = web.getByTestId('extension-recordings');
+      await expect(list.getByText('Made in the extension')).toBeVisible();
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test('popup and library pass the accessibility audit', async () => {
     const ctx = await launchWithExtension();
     try {
