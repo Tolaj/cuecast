@@ -180,6 +180,47 @@ test.describe('Chrome extension', () => {
     }
   });
 
+  test('a small controls window opens while recording and closes after', async () => {
+    const ctx = await launchWithExtension();
+    try {
+      const page = await extensionPage(ctx);
+      const worker = ctx.serviceWorkers()[0]!;
+      // Headless Chromium can't capture from an extension, so announce the recorder's state the
+      // way the offscreen document does.
+      const announce = (recording: 'recording' | 'idle') =>
+        page.evaluate(
+          (recording) =>
+            chrome.runtime
+              .sendMessage({
+                target: 'ui',
+                type: 'state',
+                state: {
+                  recording,
+                  elapsedMs: 24_000,
+                  markers: [],
+                  agent: null,
+                  bridge: 'unpaired',
+                  hostedLinks: 0,
+                },
+              })
+              .catch(() => {}),
+          recording,
+        );
+      const controlsOpen = () =>
+        worker.evaluate(async () =>
+          (await chrome.windows.getAll({ populate: true })).some((w) =>
+            w.tabs?.some((t) => t.url?.endsWith('/controls.html')),
+          ),
+        );
+      await announce('recording');
+      await expect.poll(controlsOpen).toBe(true);
+      await announce('idle');
+      await expect.poll(controlsOpen).toBe(false);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test('popup and library pass the accessibility audit', async () => {
     const ctx = await launchWithExtension();
     try {
