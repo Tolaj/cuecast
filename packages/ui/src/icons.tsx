@@ -120,3 +120,13 @@ export const MoreIcon = (p: IconProps) => (
     <circle cx="19" cy="12" r="2" />
   </svg>
 );
+export const StopIcon = (p: IconProps) => (
+  <svg {...base({ fill: 'currentColor', stroke: 'none', ...p })}>
+    <rect x="5" y="5" width="14" height="14" rx="2.5" />
+  </svg>
+);
+export const TrashIcon = (p: IconProps) => (
+  <svg {...base({ strokeWidth: 2, ...p })}>
+    <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />
+  </svg>
+);
