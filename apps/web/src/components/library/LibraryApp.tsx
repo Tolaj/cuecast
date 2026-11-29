@@ -17,6 +17,7 @@ import { KeepRecordingsButton, StorageLine } from '../SidePanels';
 import { SignInDialog } from '../SignInDialog';
 import { AppHeader, Hero } from '../SiteHeader';
 import { IdleRecorder, LiveRecorder } from './RecordBar';
+import { ExtensionRecordings } from './ExtensionRecordings';
 import { RecordingRow } from './RecordingRow';
 
 /** Recording and every recording and link, on one page. */
@@ -65,6 +66,7 @@ export function LibraryApp() {
         <div className="mx-auto max-w-[1248px] px-6 py-10">
           {!live && <RecoveryNotice />}
           <Recordings />
+          <ExtensionRecordings />
         </div>
       </main>
     </AppShell>

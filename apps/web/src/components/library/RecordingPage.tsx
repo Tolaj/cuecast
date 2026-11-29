@@ -1,10 +1,19 @@
 'use client';
 
-import { formatBytes, formatDuration, type StoredRecording } from '@cuecast/core';
+import {
+  downloadBlob,
+  extFor,
+  formatBytes,
+  formatDuration,
+  safeFilename,
+  type StoredRecording,
+} from '@cuecast/core';
+import type { Marker } from '@cuecast/protocol';
 import { Button, Chip, Skeleton, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { loadExtensionRecording, useExtensionRecordings } from '@/lib/extension';
 import { useLibrary } from '@/lib/library';
 import { useSender } from '@/lib/sender';
 import { useSession } from '@/lib/session';
@@ -129,7 +138,7 @@ function Recording({ rec }: { rec: StoredRecording }) {
           durationMs={rec.durationMs}
           className="min-w-0 flex-[999_1_640px] self-start"
         />
-        <ChapterCard rec={rec} currentMs={playback.currentMs} onSeek={playback.seek} />
+        <ChapterCard markers={rec.markers} currentMs={playback.currentMs} onSeek={playback.seek} />
       </section>
 
       <main className="mx-auto flex max-w-[1248px] flex-wrap items-start gap-5 px-6 pb-16 pt-5">
@@ -142,15 +151,14 @@ function Recording({ rec }: { rec: StoredRecording }) {
 
 /** White card beside the player: the chapters the recording was marked with. */
 function ChapterCard({
-  rec,
+  markers,
   currentMs,
   onSeek,
 }: {
-  rec: StoredRecording;
+  markers: Marker[];
   currentMs: number;
   onSeek: (ms: number) => void;
 }) {
-  const markers = rec.markers;
   const active = markers.reduce((acc, m, i) => (m.atMs <= currentMs ? i : acc), -1);
   return (
     <section
@@ -375,4 +383,129 @@ function OtherRecordings({ currentId }: { currentId: string }) {
 function Thumb({ blob }: { blob: Blob | null }) {
   const url = useObjectUrl(blob);
   return url ? <img src={url} alt="" className="h-full w-full object-cover" /> : null;
+}
+
+/** A recording that lives in the Chrome extension, read from it and played here. */
+export function ExtensionRecordingPage({ id }: { id: string }) {
+  const ext = useExtensionRecordings();
+  const rec = ext.recordings.find((r) => r.id === id);
+  const playback = usePlayback();
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (rec) document.title = `${rec.name} · Cuecast`;
+  }, [rec]);
+  useEffect(() => {
+    if (!rec) return;
+    let alive = true;
+    loadExtensionRecording(rec, (f) => alive && setProgress(f)).then(
+      (b) => alive && setBlob(b),
+      (e: Error) => alive && setError(e.message),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [rec]);
+
+  const missing = ext.installed === false || (ext.installed && !rec && !ext.error);
+  return (
+    <AppShell>
+      <Hero header={<AppHeader breadcrumb={rec?.name ?? 'Extension recording'} />}>
+        <div
+          id="main"
+          tabIndex={-1}
+          className="flex flex-wrap items-end justify-between gap-4 pb-1 pt-4 outline-none"
+        >
+          {rec ? (
+            <>
+              <div className="min-w-[min(100%,320px)] flex-1">
+                <h1 className="truncate text-2xl font-bold tracking-[-0.045em] sm:text-[40px]">
+                  {rec.name}
+                </h1>
+                <p className="mt-1 text-muted">
+                  {new Date(rec.createdAt).toLocaleString([], {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}{' '}
+                  · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)} · in the Chrome
+                  extension
+                </p>
+              </div>
+              {blob && (
+                <Button
+                  onClick={() =>
+                    downloadBlob(blob, `${safeFilename(rec.name)}.${extFor(rec.mime)}`)
+                  }
+                >
+                  Download
+                </Button>
+              )}
+            </>
+          ) : missing ? (
+            <div>
+              <h1 className="text-4xl font-bold">That recording isn&apos;t here</h1>
+              <p className="mt-3 max-w-xl text-muted">
+                {ext.installed === false
+                  ? 'It lives in the Cuecast Chrome extension, which isn’t installed in this browser. Open this link in the browser where you recorded it.'
+                  : 'The Cuecast extension in this browser doesn’t have it. It may have been deleted, or it was recorded in another browser.'}
+              </p>
+            </div>
+          ) : (
+            <div aria-busy="true" className="w-full">
+              <span className="sr-only" role="status">
+                Looking for the recording in the extension…
+              </span>
+              <Skeleton className="h-10 w-80" />
+              <Skeleton className="mt-3 h-4 w-56" />
+            </div>
+          )}
+        </div>
+      </Hero>
+
+      {rec && (
+        <section
+          aria-label="Player"
+          className="mx-auto flex max-w-[1248px] flex-wrap items-stretch gap-5 px-6 pb-16 pt-8"
+        >
+          {blob ? (
+            <Player
+              playback={playback}
+              blob={blob}
+              markers={rec.markers}
+              durationMs={rec.durationMs}
+              className="min-w-0 flex-[999_1_640px] self-start"
+            />
+          ) : (
+            <div className="grid aspect-video min-w-0 flex-[999_1_640px] place-items-center self-start rounded-[20px] border border-line bg-black text-white">
+              {error ? (
+                <p role="alert" className="px-6 text-center text-sm">
+                  {error}
+                </p>
+              ) : (
+                <div role="status" className="flex w-60 flex-col items-center gap-3 text-sm">
+                  Loading from the extension… {Math.round(progress * 100)}%
+                  <span className="h-1 w-full overflow-hidden rounded-full bg-white/20">
+                    <span
+                      className="block h-full bg-white"
+                      style={{ width: `${Math.round(progress * 100)}%` }}
+                    />
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+          <ChapterCard
+            markers={rec.markers}
+            currentMs={playback.currentMs}
+            onSeek={playback.seek}
+          />
+          <p className="basis-full text-sm text-muted">
+            This video stays in the Cuecast extension. To share it or delete it, open the extension.
+          </p>
+        </section>
+      )}
+    </AppShell>
+  );
 }
