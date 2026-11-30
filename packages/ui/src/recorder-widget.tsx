@@ -95,8 +95,16 @@ function SoundWave({
   );
 }
 
-const round =
-  'grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-raised disabled:opacity-40';
+/**
+ * What the pointer is on lights up and grows. macOS keeps the arrow over a floating window that
+ * isn't focused, so the hand cursor can't be relied on to say what a click will hit.
+ */
+const lift = 'transition duration-100 enabled:hover:scale-110';
+
+const round = cx(
+  'grid h-8 w-8 shrink-0 place-items-center rounded-full enabled:hover:bg-ink/20 disabled:opacity-40',
+  lift,
+);
 
 /**
  * The small recording controls, the same on the website and in the extension. Closed, it shows
@@ -191,7 +199,10 @@ export function RecorderWidget(p: RecorderWidgetProps) {
               setConfirming(false);
               p.onDiscard();
             }}
-            className="h-8 w-[66px] whitespace-nowrap rounded-full text-xs font-semibold text-danger hover:bg-raised"
+            className={cx(
+              'h-8 w-[66px] whitespace-nowrap rounded-full text-xs font-semibold text-danger enabled:hover:bg-ink/20',
+              lift,
+            )}
           >
             Discard?
           </button>
@@ -204,7 +215,7 @@ export function RecorderWidget(p: RecorderWidgetProps) {
               disabled={!live}
               data-no-pin
               onClick={() => setConfirming(true)}
-              className={cx(round, 'text-muted hover:text-ink')}
+              className={cx(round, 'text-muted enabled:hover:text-ink')}
             >
               <TrashIcon width={16} height={16} />
             </button>
@@ -228,7 +239,11 @@ export function RecorderWidget(p: RecorderWidgetProps) {
         disabled={!live}
         data-no-pin
         onClick={p.onStop}
-        className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[#e5383b] text-white hover:bg-[#cf2f32] disabled:opacity-40"
+        className={cx(
+          'grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[#e5383b] text-white disabled:opacity-40',
+          'enabled:hover:bg-[#f4585b] enabled:hover:ring-2 enabled:hover:ring-ink',
+          lift,
+        )}
       >
         <StopIcon width={14} height={14} />
       </button>
