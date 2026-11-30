@@ -18,6 +18,7 @@ import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN, WEB_ORIGIN } from '../shared/config';
 import { call } from '../shared/messages';
 import { store, useAuth, useExtState, useObjectUrl, useRecordings } from '../ui/hooks';
+import { Pairing } from '../ui/pairing';
 import '../ui/styles.css';
 
 function Library() {
@@ -130,7 +131,7 @@ function Library() {
       <main id="main" tabIndex={-1} className="mx-auto max-w-[1168px] px-6 pb-24 pt-8 outline-none">
         <Recovery onRecovered={reload} />
 
-        <div>
+        <div className="flex flex-wrap items-start justify-between gap-6">
           {usage && (
             <div className="w-64">
               <ProgressBar
@@ -142,6 +143,9 @@ function Library() {
               </p>
             </div>
           )}
+          <div className="w-full max-w-sm empty:hidden">
+            <Pairing state={state} />
+          </div>
         </div>
 
         {!loaded ? (
@@ -153,8 +157,8 @@ function Library() {
         ) : recordings.length === 0 ? (
           <section className="mt-12 border-t border-line pt-10">
             <p className="text-sm font-medium">No recordings in the extension yet</p>
-            <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-              Click the Cuecast icon in the toolbar and press Start recording.
+            <p className="mt-1 max-w-md text-sm text-muted">
+              Click the Cuecast icon in Chrome’s toolbar and press Record.
             </p>
           </section>
         ) : (
