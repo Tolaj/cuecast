@@ -150,3 +150,15 @@ export const LibraryIcon = (p: IconProps) => (
     <rect x="13.5" y="13" width="7" height="7" rx="1.5" />
   </svg>
 );
+/** A small window inside a larger one: keep the controls on top. */
+export const FloatIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+    <rect x="12" y="11" width="6" height="5" rx="1" />
+  </svg>
+);
+export const OpenIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" />
+  </svg>
+);
