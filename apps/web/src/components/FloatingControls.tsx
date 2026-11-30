@@ -1,14 +1,25 @@
 'use client';
 
 import { formatDuration } from '@cuecast/core';
-import { RecorderWidget, cx, type RecorderWidgetProps } from '@cuecast/ui';
+import {
+  FloatIcon,
+  RECORDER_FLOAT_SIZE,
+  RecorderWidget,
+  cx,
+  type RecorderWidgetProps,
+} from '@cuecast/ui';
 import { useEffect, useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { audioLevel } from '@/lib/recording';
 import { useRecorder } from '@/lib/use-recorder';
 
 /** Chrome's Document Picture-in-Picture: a small window that stays above every other window. */
 interface DocumentPip {
-  requestWindow(opts: { width: number; height: number }): Promise<Window>;
+  requestWindow(opts: {
+    width: number;
+    height: number;
+    preferInitialWindowPlacement?: boolean;
+  }): Promise<Window>;
 }
 const pipApi = (): DocumentPip | undefined =>
   typeof window === 'undefined'
@@ -29,7 +40,10 @@ function closeFloating(): void {
 export async function openFloating(): Promise<void> {
   const api = pipApi();
   if (!api || floating) return;
-  const win = await api.requestWindow({ width: 236, height: 40 });
+  const win = await api.requestWindow({
+    ...RECORDER_FLOAT_SIZE,
+    preferInitialWindowPlacement: true,
+  });
   // Same styles and fonts as the page. Links get absolute URLs: the new window has no base URL.
   for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) {
     const copy = node.cloneNode(true) as HTMLElement;
@@ -71,6 +85,7 @@ export function useWidget(): RecorderWidgetProps | null {
   return {
     state: s === 'starting' ? 'starting' : s === 'recording' || s === 'paused' ? s : 'saving',
     time: formatDuration(recorder.elapsedMs),
+    getLevel: audioLevel,
     onPause: recorder.pause,
     onResume: recorder.resume,
     onMarker: () => recorder.addMarker(),
@@ -91,11 +106,25 @@ function FloatingBar() {
 
 /**
  * "Keep on top": moves the controls into a floating window you can see from any tab or app.
- * Only in browsers with Document Picture-in-Picture (Chrome, Edge).
+ * Only in browsers with Document Picture-in-Picture (Chrome, Edge). `icon` is the small form,
+ * for inside the recording widget.
  */
-export function KeepOnTopButton({ className }: { className?: string }) {
+export function KeepOnTopButton({ className, icon }: { className?: string; icon?: boolean }) {
   const open = useFloatingOpen();
   if (!pipApi()) return null;
+  const label = open ? 'Stop floating' : 'Keep on top';
+  if (icon)
+    return (
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        onClick={() => (open ? closeFloating() : void openFloating())}
+        className={className}
+      >
+        <FloatIcon width={16} height={16} />
+      </button>
+    );
   return (
     <button
       type="button"
@@ -106,7 +135,7 @@ export function KeepOnTopButton({ className }: { className?: string }) {
         className,
       )}
     >
-      {open ? 'Stop floating' : 'Keep on top'}
+      {label}
     </button>
   );
 }

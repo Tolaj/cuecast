@@ -206,6 +206,11 @@ function getRecorder(): ScreenRecorder {
 
 export const isRecordingSupported = (): boolean => ScreenRecorder.isSupported();
 
+/** How loud the sound being recorded is, 0 to 1, for the live indicator. */
+export function audioLevel(): number | null {
+  return recorder?.level() ?? null;
+}
+
 /** The video being captured right now, for a live preview. */
 export function liveVideoTrack(): MediaStreamTrack | null {
   return recorder?.videoTrack ?? null;
