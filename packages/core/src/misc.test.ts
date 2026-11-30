@@ -2,7 +2,19 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { extFor, formatBytes, formatDuration, randomId, safeFilename } from './format';
 import { MIME_CANDIDATES, baseMime, pickMime } from './mime';
+import { soundLevel } from './recorder';
 import { RecordingStore, type StoredRecording } from './store';
+
+describe('soundLevel', () => {
+  const tone = (amplitude: number) => new Float32Array(256).fill(amplitude);
+
+  it('runs from silence to full on a decibel scale', () => {
+    expect(soundLevel(tone(0))).toBe(0);
+    expect(soundLevel(tone(0.0005))).toBe(0);
+    expect(soundLevel(tone(0.01))).toBeCloseTo(0.4, 2);
+    expect(soundLevel(tone(1))).toBe(1);
+  });
+});
 
 describe('pickMime', () => {
   it('prefers MP4 H.264, then WebM VP9, then VP8', () => {

@@ -39,6 +39,18 @@ export interface RecorderEvents {
   onError?: (error: Error) => void;
 }
 
+/**
+ * The loudness of a slice of audio as 0 to 1, on a decibel scale like a volume meter's: -60 dB
+ * and below is silence, -10 dB and above is full.
+ */
+export function soundLevel(samples: Float32Array): number {
+  let sum = 0;
+  for (const s of samples) sum += s * s;
+  const rms = Math.sqrt(sum / (samples.length || 1));
+  if (!rms) return 0;
+  return Math.min(1, Math.max(0, (20 * Math.log10(rms) + 60) / 50));
+}
+
 const DISPLAY_SURFACE: Record<CaptureSource, string> = {
   tab: 'browser',
   window: 'window',
@@ -50,6 +62,7 @@ export class ScreenRecorder {
   private recorder: MediaRecorder | null = null;
   private streams: MediaStream[] = [];
   private audioCtx: AudioContext | null = null;
+  private meter: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> } | null = null;
   private chunks: Blob[] = [];
   private markers: Marker[] = [];
   private elapsedBeforePause = 0;
@@ -90,6 +103,14 @@ export class ScreenRecorder {
   /** The container and codecs MediaRecorder actually chose. Empty until recording starts. */
   get mimeType(): string {
     return this.recorder?.mimeType ?? '';
+  }
+
+  /** How loud the sound being recorded is right now, 0 to 1. Null when none is being recorded. */
+  level(): number | null {
+    const m = this.meter;
+    if (!m || this._state !== 'recording') return null;
+    m.analyser.getFloatTimeDomainData(m.samples);
+    return soundLevel(m.samples);
   }
 
   /** The live capture track, for screenshots. Null when not recording. */
@@ -217,17 +238,35 @@ export class ScreenRecorder {
       (s): s is MediaStream => !!s && s.getAudioTracks().length > 0,
     );
     if (sources.length === 0) return [];
-    if (sources.length === 1 && !monitor) return sources[0]!.getAudioTracks();
+    if (sources.length === 1 && !monitor) {
+      this.listenTo(sources);
+      return sources[0]!.getAudioTracks();
+    }
     // MediaRecorder records only one audio track, so tab/system audio and mic are mixed into one.
     const ctx = new AudioContext();
     this.audioCtx = ctx;
     const dest = ctx.createMediaStreamDestination();
     for (const s of sources) ctx.createMediaStreamSource(s).connect(dest);
+    this.listenTo(sources);
     // Chrome mutes a tab while tabCapture records it; play its audio back so the user still hears it.
     if (monitor && display.getAudioTracks().length) {
       ctx.createMediaStreamSource(display).connect(ctx.destination);
     }
     return dest.stream.getAudioTracks();
+  }
+
+  /** Feeds the level meter. It only listens: the recording doesn't depend on it. */
+  private listenTo(sources: MediaStream[]): void {
+    try {
+      const ctx = (this.audioCtx ??= new AudioContext());
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      for (const s of sources) ctx.createMediaStreamSource(s).connect(analyser);
+      void ctx.resume().catch(() => {});
+      this.meter = { analyser, samples: new Float32Array(analyser.fftSize) };
+    } catch {
+      this.meter = null;
+    }
   }
 
   private finish(requestedMime: string): void {
@@ -246,6 +285,7 @@ export class ScreenRecorder {
     void this.audioCtx?.close();
     this.streams = [];
     this.audioCtx = null;
+    this.meter = null;
     this.recorder = null;
     this.chunks = [];
     this.setState('idle');
