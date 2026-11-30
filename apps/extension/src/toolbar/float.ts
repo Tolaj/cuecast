@@ -4,7 +4,11 @@ import floatCss from './float.css?inline';
 
 /** Chrome's Document Picture-in-Picture: a small window that stays above every other window. */
 interface DocumentPip {
-  requestWindow(opts: { width: number; height: number }): Promise<Window>;
+  requestWindow(opts: {
+    width: number;
+    height: number;
+    preferInitialWindowPlacement?: boolean;
+  }): Promise<Window>;
 }
 
 /** Only on secure (https and localhost) pages, in Chrome and Edge. */

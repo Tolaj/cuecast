@@ -38,6 +38,10 @@ let status: RecordingStatus = { state: 'idle', elapsedMs: 0, markers: [], agent:
 let onChange: (s: RecordingStatus) => void = () => {};
 let recorder: ScreenRecorder | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
+let meter: ReturnType<typeof setInterval> | null = null;
+let onLevel: (level: number) => void = () => {};
+/** How often the sound indicator in the floating controls moves. */
+const LEVEL_EVERY_MS = 100;
 let pendingTitle: string | undefined;
 const stopWaiters: ((r: StoredRecording | null) => void)[] = [];
 /** Set while the person throws the current recording away: stopping then saves nothing. */
@@ -46,6 +50,10 @@ let crash: { id: string; chain: Promise<void>; release: () => void } | null = nu
 
 export function onRecordingChange(fn: (s: RecordingStatus) => void): void {
   onChange = fn;
+}
+
+export function onRecordingLevel(fn: (level: number) => void): void {
+  onLevel = fn;
 }
 
 export const getRecordingStatus = (): RecordingStatus => ({
@@ -87,6 +95,14 @@ function getRecorder(): ScreenRecorder {
       if (ticker) clearInterval(ticker);
       ticker = null;
       if (state === 'recording') ticker = setInterval(() => set({}), 1000);
+      if (meter) clearInterval(meter);
+      meter = null;
+      if (state === 'recording') {
+        meter = setInterval(() => {
+          const level = recorder?.level() ?? null;
+          if (level !== null) onLevel(level);
+        }, LEVEL_EVERY_MS);
+      }
     },
     onChunk: (chunk, index) => {
       const c = crash;

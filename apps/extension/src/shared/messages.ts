@@ -125,6 +125,8 @@ export const toolbarRequestSchema = z.discriminatedUnion('type', [
   /** `floating`: the controls are already floating, so no controls window is needed. */
   z.object({ type: z.literal('record'), mic: z.boolean(), floating: z.boolean() }),
   z.object({ type: z.literal('floating'), value: z.boolean() }),
+  /** Widen the floating window (`open`) or narrow it again. */
+  z.object({ type: z.literal('widen'), open: z.boolean(), screenLeft: z.number().int() }),
   z.object({
     type: z.literal('control'),
     action: z.enum(['pause', 'resume', 'marker', 'stop', 'discard']),
@@ -138,8 +140,16 @@ export type ToolbarRequest = z.infer<typeof toolbarRequestSchema>;
 export type ToolbarEvent =
   | { type: 'mic'; mic: boolean; allowed: boolean }
   | { type: 'state'; state: ExtState }
+  /** How loud the recorded sound is right now, 0 to 1. */
+  | { type: 'level'; level: number }
   /** Recording didn't start. No message: the person closed Chrome's share picker. */
   | { type: 'failed'; message: string | null };
+
+export const levelSchema = z.object({
+  target: z.literal('ui'),
+  type: z.literal('level'),
+  level: z.number().min(0).max(1),
+});
 
 export const micPrefSchema = z.object({ mic: z.boolean(), allowed: z.boolean() });
 
@@ -151,7 +161,8 @@ export type Reply<T = unknown> =
 export type Envelope =
   | ({ target: 'offscreen' } & OffscreenRequest)
   | ({ target: 'background' } & BackgroundRequest)
-  | { target: 'ui'; type: 'state'; state: ExtState };
+  | { target: 'ui'; type: 'state'; state: ExtState }
+  | { target: 'ui'; type: 'level'; level: number };
 
 /** Sends to one context and unwraps the reply, throwing on errors. */
 export async function call<T>(msg: Envelope): Promise<T> {

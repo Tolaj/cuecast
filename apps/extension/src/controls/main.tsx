@@ -1,14 +1,19 @@
 import { formatDuration } from '@cuecast/core';
-import { RecorderWidget } from '@cuecast/ui';
-import { StrictMode, useState } from 'react';
+import { RECORDER_FLOAT_SIZE, RecorderWidget } from '@cuecast/ui';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { call } from '../shared/messages';
+import { NARROW, screenLeft, widenFloating } from '../shared/float-width';
+import { call, levelSchema } from '../shared/messages';
 import { useExtState } from '../ui/hooks';
 import '../ui/styles.css';
 
 /** Chrome's Document Picture-in-Picture: a small window that stays above every other window. */
 interface DocumentPip {
-  requestWindow(opts: { width: number; height: number }): Promise<Window>;
+  requestWindow(opts: {
+    width: number;
+    height: number;
+    preferInitialWindowPlacement?: boolean;
+  }): Promise<Window>;
   window: Window | null;
 }
 const pipApi = (window as unknown as { documentPictureInPicture?: DocumentPip })
@@ -17,9 +22,25 @@ const pipApi = (window as unknown as { documentPictureInPicture?: DocumentPip })
 const send = (type: 'rec.pause' | 'rec.resume' | 'rec.marker' | 'rec.stop' | 'rec.discard') =>
   void call({ target: 'offscreen', type }).catch(() => {});
 
-/** The shared recording widget, fed by the extension's recorder. */
-function Controls({ onFirstClick }: { onFirstClick?: () => void }) {
+/**
+ * The shared recording widget, fed by the extension's recorder. `floating` is the always-on-top
+ * window it is shown in, once there is one.
+ */
+function Controls({ onFirstClick, floating }: { onFirstClick?: () => void; floating?: Window }) {
   const s = useExtState();
+  const level = useRef(0);
+  useEffect(() => {
+    const onMessage = (raw: unknown) => {
+      const msg = levelSchema.safeParse(raw);
+      if (msg.success) level.current = msg.data.level;
+    };
+    chrome.runtime.onMessage.addListener(onMessage);
+    return () => chrome.runtime.onMessage.removeListener(onMessage);
+  }, []);
+  const widen = async (open: boolean) => {
+    const tab = await chrome.tabs.getCurrent();
+    if (floating && tab?.id !== undefined) await widenFloating(tab.id, open, screenLeft(floating));
+  };
   const state =
     s.recording === 'recording' || s.recording === 'paused'
       ? s.recording
@@ -28,7 +49,7 @@ function Controls({ onFirstClick }: { onFirstClick?: () => void }) {
         : 'saving';
   return (
     <div
-      className="h-screen bg-surface"
+      className="on-black h-screen bg-surface"
       // The first click anywhere floats the controls above every window (Chrome only allows that
       // after a click). Stop and Discard end the recording, so they don't.
       onPointerDownCapture={(e) => {
@@ -43,6 +64,9 @@ function Controls({ onFirstClick }: { onFirstClick?: () => void }) {
         onMarker={() => send('rec.marker')}
         onDiscard={() => send('rec.discard')}
         onStop={() => send('rec.stop')}
+        getLevel={() => level.current}
+        widens={!!floating}
+        onOpenChange={floating ? (open) => void widen(open) : undefined}
         className="h-screen"
       />
     </div>
@@ -58,9 +82,15 @@ function App() {
   const pin = async () => {
     if (!pipApi || pinning || pipApi.window) return;
     pinning = true;
-    const pip = await pipApi.requestWindow({ width: 236, height: 40 }).finally(() => {
-      pinning = false;
-    });
+    const pip = await pipApi
+      .requestWindow({
+        width: NARROW,
+        height: RECORDER_FLOAT_SIZE.height,
+        preferInitialWindowPlacement: true,
+      })
+      .finally(() => {
+        pinning = false;
+      });
     // Same styles; links get absolute URLs because the new window has no base URL.
     for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) {
       const copy = node.cloneNode(true) as HTMLElement;
@@ -71,7 +101,7 @@ function App() {
     pip.document.body.style.margin = '0';
     pip.document.body.append(mount);
     const root = createRoot(mount);
-    root.render(<Controls />);
+    root.render(<Controls floating={pip} />);
     // Let the click that floated it finish here first (it may be Pause or Add marker).
     await new Promise((r) => setTimeout(r, 400));
     setPinned(true);

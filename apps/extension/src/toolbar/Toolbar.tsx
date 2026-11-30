@@ -1,8 +1,16 @@
 import { formatDuration } from '@cuecast/core';
-import { CloseIcon, LibraryIcon, MicIcon, MicOffIcon, RecorderWidget } from '@cuecast/ui';
+import {
+  CloseIcon,
+  LibraryIcon,
+  MicIcon,
+  MicOffIcon,
+  RECORDER_FLOAT_SIZE,
+  RecorderWidget,
+} from '@cuecast/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TOOLBAR_PORT } from '../shared/config';
+import { NARROW, screenLeft } from '../shared/float-width';
 // Types only: the schemas would add the validation library to every page.
 import type { ExtState, ToolbarEvent, ToolbarRequest } from '../shared/messages';
 import { dress, pipApi } from './float';
@@ -25,6 +33,8 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   const port = useRef<chrome.runtime.Port | null>(null);
   const float = useRef<Window | null>(null);
   const started = useRef(false);
+  /** The latest sound level, read by the indicator on its own clock. */
+  const level = useRef(0);
 
   const closeFloat = useCallback(() => {
     const win = float.current;
@@ -35,7 +45,9 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
 
   const onEvent = useRef<(e: ToolbarEvent) => void>(() => {});
   onEvent.current = (e) => {
-    if (e.type === 'mic') {
+    if (e.type === 'level') {
+      level.current = e.level;
+    } else if (e.type === 'mic') {
       setMic(e.mic);
       setAllowed(e.allowed);
       if (e.allowed) setError(null);
@@ -109,7 +121,11 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
     // First, while this click still counts: Chrome only floats a window right after one.
     const win =
       (await pipApi()
-        ?.requestWindow({ width: 236, height: 40 })
+        ?.requestWindow({
+          width: NARROW,
+          height: RECORDER_FLOAT_SIZE.height,
+          preferInitialWindowPlacement: true,
+        })
         .catch(() => null)) ?? null;
     if (win) {
       dress(win);
@@ -143,6 +159,9 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
             onMarker={control('marker')}
             onDiscard={control('discard')}
             onStop={control('stop')}
+            getLevel={() => level.current}
+            widens
+            onOpenChange={(open) => post({ type: 'widen', open, screenLeft: screenLeft(pip) })}
             className="h-screen"
           />,
           pip.document.body,

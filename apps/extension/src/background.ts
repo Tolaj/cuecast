@@ -12,6 +12,7 @@ import {
   backgroundRequestSchema,
   extStateSchema,
   isFromWebPage,
+  levelSchema,
   listen,
   micPrefSchema,
   toolbarRequestSchema,
@@ -21,6 +22,7 @@ import {
   type ToolbarEvent,
   type ToolbarRequest,
 } from './shared/messages';
+import { widenFloating } from './shared/float-width';
 
 /**
  * Service worker. It can't run MediaRecorder or WebRTC, so it only does what needs extension APIs:
@@ -406,8 +408,8 @@ worker.addEventListener('push', (event) => {
 
 // ---------- Floating controls ----------
 
-const CONTROLS_W = 260;
-const CONTROLS_H = 80;
+const CONTROLS_W = 272;
+const CONTROLS_H = 88;
 let controlsBusy: Promise<void> = Promise.resolve();
 
 /**
@@ -561,6 +563,12 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
     case 'floating':
       setFloating(port, msg.value);
       return;
+    case 'widen': {
+      // Only ever the window this tab floated.
+      const tabId = port.sender?.tab?.id;
+      if (tabId !== undefined) await widenFloating(tabId, msg.open, msg.screenLeft);
+      return;
+    }
     case 'control':
       await toOffscreen({ target: 'offscreen', type: `rec.${msg.action}` });
       return;
@@ -584,6 +592,14 @@ chrome.runtime.onConnect.addListener((port) => {
     toolbars.delete(port);
     if (floating.delete(port)) void refreshControls();
   });
+});
+
+// The sound level goes on to whichever page's controls are floating.
+chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
+  const msg = levelSchema.safeParse(raw);
+  if (msg.success && !isFromWebPage(sender))
+    for (const port of floating) tell(port, { type: 'level', level: msg.data.level });
+  return false;
 });
 
 // Badge, popup and controls follow the recorder state broadcast by the offscreen document.

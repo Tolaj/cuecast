@@ -5,6 +5,7 @@ import {
   addMarker,
   getRecordingStatus,
   onRecordingChange,
+  onRecordingLevel,
   pauseRecording,
   resumeRecording,
   startRecording,
@@ -44,6 +45,10 @@ function broadcast(): void {
 }
 
 onRecordingChange(broadcast);
+// For the sound indicator in the floating controls.
+onRecordingLevel((level) => {
+  chrome.runtime.sendMessage({ target: 'ui', type: 'level', level }).catch(() => {});
+});
 onBridgeChange(broadcast);
 onSenderChange(broadcast);
 
