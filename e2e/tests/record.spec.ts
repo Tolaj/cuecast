@@ -85,6 +85,11 @@ test('recording controls follow you to other pages', async ({ browser }) => {
 
   await app.getByRole('link', { name: 'Settings' }).click();
   await expect(mini).toBeVisible();
+  // Closed until pointed at.
+  await expect(mini).toHaveAttribute('data-open', 'false');
+  await mini.hover();
+  await expect(mini).toHaveAttribute('data-open', 'true');
+  await expect(mini.getByRole('link', { name: 'Open the library' })).toBeVisible();
   await mini.getByRole('button', { name: 'Add marker' }).click();
   await mini.getByRole('button', { name: 'Pause' }).click();
   await expect(mini.getByRole('button', { name: 'Resume' })).toBeVisible();
@@ -100,12 +105,23 @@ test('starting a recording floats the controls above other windows', async ({ br
   await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
   const app = await ctx.newPage();
   await app.goto('/library');
+  // The fake microphone beeps, so the sound indicator has something to show.
+  await app.getByRole('switch', { name: 'Microphone' }).click();
   const opened = ctx.waitForEvent('page');
   await app.getByRole('button', { name: 'Start recording' }).click();
   const pip = await opened;
   await expect(app.getByText('Recording', { exact: true })).toBeVisible();
   await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
+  const loudest = () =>
+    pip
+      .locator('[data-wave] > span')
+      .evaluateAll((bars) => Math.max(...bars.map((b) => b.getBoundingClientRect().height)));
+  await expect.poll(loudest).toBeGreaterThan(4);
   await expect(app.getByRole('button', { name: 'Stop floating' })).toBeVisible();
+  // The buttons move as the widget opens, so point at it before aiming at one.
+  const controls = pip.getByRole('region', { name: 'Recording controls' });
+  await controls.hover();
+  await expect(controls).toHaveAttribute('data-open', 'true');
   await pip.getByRole('button', { name: 'Stop and save' }).click();
   await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
   await expect.poll(() => pip.isClosed()).toBe(true);

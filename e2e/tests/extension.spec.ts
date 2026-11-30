@@ -21,11 +21,14 @@ const jsonOf = <T>(r: ToolResult): T =>
   JSON.parse(textOf(r).split('\n\n').slice(1).join('\n\n')) as T;
 
 /** Chromium with the unpacked extension. Extensions need a persistent profile. */
-async function launchWithExtension(): Promise<BrowserContext> {
+async function launchWithExtension(
+  opts: { viewport?: null; deviceScaleFactor?: undefined } = {},
+): Promise<BrowserContext> {
   const profile = await mkdtemp(join(tmpdir(), 'cuecast-ext-profile-'));
   const ctx = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     headless: true,
+    ...opts,
     args: [
       `--disable-extensions-except=${EXT_DIR}`,
       `--load-extension=${EXT_DIR}`,
@@ -222,7 +225,8 @@ test.describe('Chrome extension', () => {
   });
 
   test('the icon puts a toolbar in the page; recording floats the controls', async () => {
-    const ctx = await launchWithExtension();
+    // Real window sizes: the floating window is resized while pointed at.
+    const ctx = await launchWithExtension({ viewport: null, deviceScaleFactor: undefined });
     try {
       const ext = await extensionPage(ctx);
       const target = await ctx.newPage();
@@ -268,6 +272,20 @@ test.describe('Chrome extension', () => {
       let pip = await floating;
       await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
       await expect(bar).toHaveCount(0);
+      // The floating window widens to the left when pointed at, and narrows again.
+      const bounds = () =>
+        ext.evaluate(async () => {
+          const win = (await chrome.windows.getAll()).find((w) => w.alwaysOnTop);
+          return win ? { width: win.width!, right: win.left! + win.width! } : null;
+        });
+      await expect.poll(async () => (await bounds())?.width).toBe(240);
+      const { right } = (await bounds())!;
+      const controls = pip.getByRole('region', { name: 'Recording controls' });
+      await controls.hover();
+      await expect.poll(bounds).toEqual({ width: 320, right });
+      await pip.mouse.move(-10, -10);
+      await expect.poll(bounds).toEqual({ width: 240, right });
+      await controls.hover();
       await pip.getByRole('button', { name: 'Add marker' }).click();
       await pip.getByRole('button', { name: 'Pause' }).click();
       await expect(pip.getByRole('button', { name: 'Resume' })).toBeVisible();
@@ -277,11 +295,14 @@ test.describe('Chrome extension', () => {
       await pip.getByRole('button', { name: 'Stop and save' }).click();
       await expect.poll(() => pip.isClosed()).toBe(true);
       await expect(page.locator('[data-cuecast-toolbar]')).toHaveCount(0);
-      const saved = await send<{ size: number; markers: unknown[] }[]>(ext, {
-        target: 'offscreen',
-        type: 'site.list',
-      });
-      expect(saved).toHaveLength(1);
+      const list = () =>
+        send<{ size: number; markers: unknown[] }[]>(ext, {
+          target: 'offscreen',
+          type: 'site.list',
+        });
+      // The recorder reports idle a moment before the file is in the library.
+      await expect.poll(async () => (await list()).length).toBe(1);
+      const saved = await list();
       expect(saved[0]!.size).toBeGreaterThan(0);
       expect(saved[0]!.markers).toHaveLength(1);
 
