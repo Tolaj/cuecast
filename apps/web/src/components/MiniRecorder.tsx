@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { KeepOnTopButton, useWidget } from './FloatingControls';
 
 const action =
-  'h-8 w-8 shrink-0 place-items-center rounded-full text-muted hover:bg-raised hover:text-ink';
+  'h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition duration-100 hover:scale-110 hover:bg-ink/20 hover:text-ink';
 
 /**
  * Recording controls that follow you around the site: the same small widget as the floating
