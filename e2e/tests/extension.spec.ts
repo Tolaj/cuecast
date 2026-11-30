@@ -59,9 +59,9 @@ async function send<T>(page: Page, msg: object): Promise<T> {
   return r.result as T;
 }
 
-// Headless Chromium can't produce frames for the extension's capture paths (tabCapture needs a real
-// toolbar click; desktop capture times out), so these tests seed a recording and cover everything
-// around capture: pairing, the MCP bridge as client "extension", sign-in, sharing and export.
+// Headless Chromium can capture a tab through Chrome's share picker, but not through tabCapture
+// (it needs a real toolbar click), so most tests seed a recording and cover what's around capture:
+// pairing, the MCP bridge as client "extension", sign-in, sharing and export.
 test.describe('Chrome extension', () => {
   test('an agent drives the extension over MCP with no Cuecast tab open', async () => {
     test.setTimeout(120_000);
@@ -215,6 +215,86 @@ test.describe('Chrome extension', () => {
       await announce('recording');
       await expect.poll(controlsOpen).toBe(true);
       await announce('idle');
+      await expect.poll(controlsOpen).toBe(false);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('the icon puts a toolbar in the page; recording floats the controls', async () => {
+    const ctx = await launchWithExtension();
+    try {
+      const ext = await extensionPage(ctx);
+      const target = await ctx.newPage();
+      await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+      const page = await ctx.newPage();
+      // The website has a strict content security policy: the toolbar must still look right.
+      await page.goto(`${test.info().project.use.baseURL}/terms`);
+      const tabId = await ext.evaluate(
+        async () => (await chrome.tabs.query({ url: 'http://localhost/*' }))[0]!.id!,
+      );
+      // Headless Chromium has no toolbar icon to click; this does what the click does.
+      const clickIcon = () => send(ext, { target: 'background', type: 'e2e.toolbar', tabId });
+      const state = async () =>
+        (await send<{ recording: string }>(ext, { target: 'offscreen', type: 'state' })).recording;
+      const controlsOpen = () =>
+        ctx.pages().some((p) => p.url().endsWith('/controls.html') && !p.isClosed());
+      const bar = page.getByRole('toolbar', { name: 'Cuecast' });
+
+      await clickIcon();
+      await expect(bar).toBeVisible();
+      await clickIcon();
+      await expect(bar).toHaveCount(0);
+      await clickIcon();
+      await expect(bar).toBeVisible();
+      const audit = await new AxeBuilder({ page })
+        .include('[data-cuecast-toolbar]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze();
+      expect(audit.violations.map((v) => v.id)).toEqual([]);
+
+      const library = ctx.waitForEvent('page');
+      await bar.getByRole('button', { name: 'Library' }).click();
+      const lib = await library;
+      await expect(lib.getByText('Pair with an AI agent')).toBeVisible();
+      await lib.close();
+      await bar.getByRole('button', { name: 'Close' }).click();
+      await expect(bar).toHaveCount(0);
+
+      // Record: the controls float at once, then Chrome's picker chooses what to capture.
+      await clickIcon();
+      let floating = ctx.waitForEvent('page');
+      await bar.getByRole('button', { name: 'Record' }).click();
+      let pip = await floating;
+      await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
+      await expect(bar).toHaveCount(0);
+      await pip.getByRole('button', { name: 'Add marker' }).click();
+      await pip.getByRole('button', { name: 'Pause' }).click();
+      await expect(pip.getByRole('button', { name: 'Resume' })).toBeVisible();
+      expect(controlsOpen()).toBe(false);
+      await pip.getByRole('button', { name: 'Resume' }).click();
+      await page.waitForTimeout(1500);
+      await pip.getByRole('button', { name: 'Stop and save' }).click();
+      await expect.poll(() => pip.isClosed()).toBe(true);
+      await expect(page.locator('[data-cuecast-toolbar]')).toHaveCount(0);
+      const saved = await send<{ size: number; markers: unknown[] }[]>(ext, {
+        target: 'offscreen',
+        type: 'site.list',
+      });
+      expect(saved).toHaveLength(1);
+      expect(saved[0]!.size).toBeGreaterThan(0);
+      expect(saved[0]!.markers).toHaveLength(1);
+
+      // Leaving the page closes its floating window; the controls window takes over.
+      await clickIcon();
+      floating = ctx.waitForEvent('page');
+      await bar.getByRole('button', { name: 'Record' }).click();
+      pip = await floating;
+      await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
+      await page.goto('about:blank');
+      await expect.poll(controlsOpen).toBe(true);
+      expect(await state()).toBe('recording');
+      await send(ext, { target: 'offscreen', type: 'rec.discard' });
       await expect.poll(controlsOpen).toBe(false);
     } finally {
       await ctx.close();
