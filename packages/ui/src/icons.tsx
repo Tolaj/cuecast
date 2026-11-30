@@ -130,3 +130,23 @@ export const TrashIcon = (p: IconProps) => (
     <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />
   </svg>
 );
+export const MicIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="9" y="3.5" width="6" height="10.5" rx="3" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+  </svg>
+);
+export const MicOffIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="9" y="3.5" width="6" height="10.5" rx="3" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16" />
+  </svg>
+);
+export const LibraryIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3.5" y="4" width="7" height="7" rx="1.5" />
+    <rect x="13.5" y="4" width="7" height="7" rx="1.5" />
+    <rect x="3.5" y="13" width="7" height="7" rx="1.5" />
+    <rect x="13.5" y="13" width="7" height="7" rx="1.5" />
+  </svg>
+);
