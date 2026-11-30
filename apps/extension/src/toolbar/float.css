@@ -1,0 +1,14 @@
+/* Styles for the floating window: only what the shared recorder widget needs. */
+@import 'tailwindcss' source(none);
+@import '@cuecast/ui/theme.css';
+
+@source '../../../../packages/ui/src/recorder-widget.tsx';
+@source './Toolbar.tsx';
+
+:root {
+  --font-geist: 'Cuecast Geist';
+  --font-geist-mono: 'Cuecast Geist Mono';
+}
+body {
+  font-family: var(--font-sans);
+}

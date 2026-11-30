@@ -77,7 +77,7 @@ and only with the pairing code stored in `~/.cuecast/config.json`. Options: `CUE
 | Path                | What it is                                                                |
 | ------------------- | ------------------------------------------------------------------------- |
 | `apps/web`          | Next.js app: recorder, local library, viewer page `/v/[slug]`             |
-| `apps/extension`    | Chrome MV3 extension: popup, offscreen recorder, library page             |
+| `apps/extension`    | Chrome MV3 extension: in-page toolbar, popup, offscreen recorder, library |
 | `apps/mcp`          | `cuecast-mcp`: stdio MCP server and localhost bridge                      |
 | `apps/api`          | Fastify service: REST API and WebSocket signaling. Never sees video       |
 | `packages/core`     | Browser engine: recorder, IndexedDB store, P2P transfer with backpressure |

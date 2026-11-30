@@ -140,7 +140,7 @@ async function captureStream(
 }
 
 export async function startRecording(opts: {
-  source: CaptureSource;
+  source?: CaptureSource | undefined;
   streamId?: string | undefined;
   streamKind?: 'tab' | 'desktop' | undefined;
   canRequestAudio?: boolean | undefined;
@@ -157,7 +157,7 @@ export async function startRecording(opts: {
     const wantAudio = opts.audio && (opts.streamKind !== 'desktop' || !!opts.canRequestAudio);
     const stream = await captureStream(opts.streamId, opts.streamKind, wantAudio);
     await r.start({
-      source: opts.source,
+      ...(opts.source ? { source: opts.source } : {}),
       systemAudio: opts.audio,
       mic: opts.mic,
       // Only tabCapture mutes the source tab, so only it needs playback.

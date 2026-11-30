@@ -1,12 +1,25 @@
 import { tokenResponseSchema, meSchema, type Me } from '@cuecast/protocol';
 import { z } from 'zod';
-import { API_BASE, GOOGLE_CLIENT_ID, TEST_LOGIN } from './shared/config';
+import {
+  API_BASE,
+  E2E,
+  GOOGLE_CLIENT_ID,
+  TEST_LOGIN,
+  TOOLBAR_PORT,
+  WEB_ORIGIN,
+} from './shared/config';
 import {
   backgroundRequestSchema,
   extStateSchema,
+  isFromWebPage,
   listen,
+  micPrefSchema,
+  toolbarRequestSchema,
   type Envelope,
+  type ExtState,
   type Reply,
+  type ToolbarEvent,
+  type ToolbarRequest,
 } from './shared/messages';
 
 /**
@@ -275,57 +288,69 @@ async function hideCursor(): Promise<void> {
 
 // ---------- Messages ----------
 
-listen('background', backgroundRequestSchema, async (msg) => {
-  switch (msg.type) {
-    case 'record': {
-      // "This tab" from the popup: tabCapture, no picker (the popup click grants activeTab).
-      // A window or the screen: the recorder asks Chrome's own share picker (getDisplayMedia).
-      // chooseDesktopMedia can't be used here: from the worker it has no window to show in, and a
-      // pick made in another page can't be used by the recorder.
-      const capture =
-        msg.source === 'tab'
-          ? { streamId: (await tabStreamId(msg.tabId)).streamId, streamKind: 'tab' as const }
-          : {};
-      return toOffscreen({
-        target: 'offscreen',
-        type: 'rec.start',
-        source: msg.source,
-        audio: msg.audio,
-        mic: msg.mic,
-        ...capture,
-      });
+listen(
+  'background',
+  backgroundRequestSchema,
+  async (msg, sender) => {
+    // The only content script allowed to message us this way is the Cuecast website's bridge.
+    if (isFromWebPage(sender) && !sender.url?.startsWith(`${WEB_ORIGIN}/`))
+      throw new Error('Not allowed from this page');
+    switch (msg.type) {
+      case 'record': {
+        // "This tab" from the popup: tabCapture, no picker (the popup click grants activeTab).
+        // A window or the screen: the recorder asks Chrome's own share picker (getDisplayMedia).
+        // chooseDesktopMedia can't be used here: from the worker it has no window to show in, and a
+        // pick made in another page can't be used by the recorder.
+        const capture =
+          msg.source === 'tab'
+            ? { streamId: (await tabStreamId(msg.tabId)).streamId, streamKind: 'tab' as const }
+            : {};
+        return toOffscreen({
+          target: 'offscreen',
+          type: 'rec.start',
+          source: msg.source,
+          audio: msg.audio,
+          mic: msg.mic,
+          ...capture,
+        });
+      }
+      case 'tabStreamId':
+        return tabStreamId();
+      case 'auth.status':
+        return { user: await currentUser() };
+      case 'site.list':
+        return toOffscreen({ target: 'offscreen', type: 'site.list' });
+      case 'site.chunk':
+        return toOffscreen({ ...msg, target: 'offscreen' });
+      case 'auth.signIn': {
+        const user = await signInWithGoogle();
+        void syncOffscreen();
+        return { user };
+      }
+      case 'auth.testSignIn': {
+        const user = await testSignIn(msg.email);
+        void syncOffscreen();
+        return { user };
+      }
+      case 'auth.signOut':
+        await signOut();
+        void syncOffscreen();
+        return { user: null };
+      case 'auth.token':
+        return getAccessToken();
+      case 'ensureOffscreen':
+        await ensureOffscreen();
+        return true;
+      case 'push.subscribe':
+        return subscribePush(msg.key);
+      case 'e2e.toolbar':
+        if (!E2E) throw new Error('Test hooks are disabled in this build.');
+        await showToolbar(await chrome.tabs.get(msg.tabId));
+        return true;
     }
-    case 'tabStreamId':
-      return tabStreamId();
-    case 'auth.status':
-      return { user: await currentUser() };
-    case 'site.list':
-      return toOffscreen({ target: 'offscreen', type: 'site.list' });
-    case 'site.chunk':
-      return toOffscreen({ ...msg, target: 'offscreen' });
-    case 'auth.signIn': {
-      const user = await signInWithGoogle();
-      void syncOffscreen();
-      return { user };
-    }
-    case 'auth.testSignIn': {
-      const user = await testSignIn(msg.email);
-      void syncOffscreen();
-      return { user };
-    }
-    case 'auth.signOut':
-      await signOut();
-      void syncOffscreen();
-      return { user: null };
-    case 'auth.token':
-      return getAccessToken();
-    case 'ensureOffscreen':
-      await ensureOffscreen();
-      return true;
-    case 'push.subscribe':
-      return subscribePush(msg.key);
-  }
-});
+  },
+  ['site.list', 'site.chunk'],
+);
 
 /** The parts of the service worker scope we use (the DOM lib doesn't include worker types). */
 interface PushWorkerScope {
@@ -429,14 +454,149 @@ function syncControlsWindow(live: boolean): Promise<void> {
   return controlsBusy.catch(() => {});
 }
 
-// Badge mirrors the recorder state broadcast by the offscreen document.
-chrome.runtime.onMessage.addListener((raw: unknown) => {
+// ---------- In-page toolbar ----------
+
+/** Every connected toolbar, and those whose controls are floating on top right now. */
+const toolbars = new Set<chrome.runtime.Port>();
+const floating = new Set<chrome.runtime.Port>();
+/** A recording is starting or running: the icon then opens the popup with its controls. */
+let busy = false;
+
+const isLive = (r: ExtState['recording']) => r === 'recording' || r === 'paused';
+
+/** The separate controls window is the backup for when nothing is floating. */
+async function refreshControls(): Promise<void> {
+  const state = await toOffscreen<ExtState>({ target: 'offscreen', type: 'state' }).catch(
+    () => null,
+  );
+  if (state) await syncControlsWindow(isLive(state.recording) && floating.size === 0);
+}
+
+/**
+ * Clicking the icon puts the toolbar into the current page. On pages Chrome keeps extensions out
+ * of (a new tab, settings, the Web Store), the popup opens instead.
+ */
+async function showToolbar(tab: chrome.tabs.Tab): Promise<void> {
+  void ensureOffscreen();
+  try {
+    if (tab.id === undefined) throw new Error('No tab');
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['toolbar.js'] });
+  } catch {
+    await openPopup();
+  }
+}
+
+async function openPopup(): Promise<void> {
+  await chrome.action.setPopup({ popup: 'popup.html' });
+  try {
+    await chrome.action.openPopup();
+  } catch {
+    // Chrome before 127 can't open it for us.
+    await chrome.windows.create({
+      url: chrome.runtime.getURL('popup.html'),
+      type: 'popup',
+      width: 376,
+      height: 640,
+    });
+  } finally {
+    if (!busy) await chrome.action.setPopup({ popup: '' });
+  }
+}
+
+chrome.action.onClicked.addListener((tab) => void showToolbar(tab));
+
+function tell(port: chrome.runtime.Port, event: ToolbarEvent): void {
+  try {
+    port.postMessage(event);
+  } catch {
+    // The page went away.
+  }
+}
+
+function setFloating(port: chrome.runtime.Port, on: boolean): void {
+  if (on) floating.add(port);
+  else floating.delete(port);
+  void refreshControls();
+}
+
+async function micPref(on?: boolean) {
+  return micPrefSchema.parse(
+    await toOffscreen({
+      target: 'offscreen',
+      type: 'mic.pref',
+      ...(on === undefined ? {} : { on }),
+    }),
+  );
+}
+
+async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promise<void> {
+  switch (msg.type) {
+    case 'hello':
+      tell(port, { type: 'mic', ...(await micPref()) });
+      return;
+    case 'mic': {
+      const pref = await micPref(msg.on);
+      // The recorder can't show Chrome's prompt, so a page of ours asks once.
+      if (pref.mic && !pref.allowed)
+        await chrome.tabs.create({ url: chrome.runtime.getURL('permission.html') });
+      tell(port, { type: 'mic', ...pref });
+      return;
+    }
+    case 'record':
+      if (msg.floating) floating.add(port);
+      try {
+        // Chrome's share picker asks what to record, and whether to include its sound.
+        await toOffscreen({
+          target: 'offscreen',
+          type: 'rec.start',
+          audio: true,
+          mic: msg.mic,
+        });
+      } catch (e) {
+        floating.delete(port);
+        const { code, message } = e as Error & { code?: string };
+        tell(port, { type: 'failed', message: code === 'picker-cancelled' ? null : message });
+      }
+      return;
+    case 'floating':
+      setFloating(port, msg.value);
+      return;
+    case 'control':
+      await toOffscreen({ target: 'offscreen', type: `rec.${msg.action}` });
+      return;
+    case 'library':
+      await chrome.tabs.create({ url: chrome.runtime.getURL('library.html') });
+      return;
+    case 'ping':
+      return;
+  }
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== TOOLBAR_PORT || port.sender?.id !== chrome.runtime.id) return;
+  toolbars.add(port);
+  port.onMessage.addListener((raw: unknown) => {
+    const msg = toolbarRequestSchema.safeParse(raw);
+    if (msg.success) void onToolbar(port, msg.data).catch(() => {});
+  });
+  // Leaving the page closes its floating window; bring the controls window back.
+  port.onDisconnect.addListener(() => {
+    toolbars.delete(port);
+    if (floating.delete(port)) void refreshControls();
+  });
+});
+
+// Badge, popup and controls follow the recorder state broadcast by the offscreen document.
+chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
   const msg = raw as { target?: string; type?: string; state?: unknown };
-  if (msg?.target !== 'ui' || msg.type !== 'state') return false;
+  if (msg?.target !== 'ui' || msg.type !== 'state' || isFromWebPage(sender)) return false;
   const state = extStateSchema.safeParse(msg.state);
   if (!state.success) return false;
-  const live = state.data.recording === 'recording' || state.data.recording === 'paused';
-  void syncControlsWindow(live);
+  const live = isLive(state.data.recording);
+  busy = state.data.recording !== 'idle';
+  void chrome.action.setPopup({ popup: busy ? 'popup.html' : '' });
+  for (const port of toolbars) tell(port, { type: 'state', state: state.data });
+  void syncControlsWindow(live && floating.size === 0);
   if (!live && state.data.recording === 'idle') void hideCursor();
   void chrome.action.setBadgeText({
     text: live ? (state.data.recording === 'paused' ? '❚❚' : 'REC') : '',

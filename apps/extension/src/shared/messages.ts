@@ -22,7 +22,8 @@ export type ExtState = z.infer<typeof extStateSchema>;
 export const offscreenRequestSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('rec.start'),
-    source: captureSourceSchema,
+    /** Preselects a tab of Chrome's share picker. Without it, Chrome decides. */
+    source: captureSourceSchema.optional(),
     /** From tabCapture (`tab`) or desktopCapture (`desktop`). Without one, getDisplayMedia is tried. */
     streamId: z.string().optional(),
     streamKind: z.enum(['tab', 'desktop']).optional(),
@@ -51,6 +52,8 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('rec.marker'), label: z.string().max(200).optional() }),
   z.object({ type: z.literal('state') }),
+  /** Read, or set, the microphone choice the popup and the toolbar share. */
+  z.object({ type: z.literal('mic.pref'), on: z.boolean().optional() }),
   z.object({ type: z.literal('share'), recordingId: z.string().min(1).max(64) }),
   /** Re-read links and hosting after sign-in, sign-out or a library change. */
   z.object({ type: z.literal('sync') }),
@@ -108,10 +111,37 @@ export const backgroundRequestSchema = z.discriminatedUnion('type', [
   /** A valid access token for the API, refreshed if needed. Null when signed out. */
   z.object({ type: z.literal('auth.token') }),
   z.object({ type: z.literal('ensureOffscreen') }),
+  /** E2E builds only: do what clicking the extension icon does on a tab. */
+  z.object({ type: z.literal('e2e.toolbar'), tabId: z.number().int() }),
   /** Push subscriptions live in the service worker; the offscreen sender asks for one here. */
   z.object({ type: z.literal('push.subscribe'), key: z.string().min(20).max(200) }),
 ]);
 export type BackgroundRequest = z.infer<typeof backgroundRequestSchema>;
+
+/** What the in-page toolbar may ask for. It runs inside other people's pages, so this is all. */
+export const toolbarRequestSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('hello') }),
+  z.object({ type: z.literal('mic'), on: z.boolean() }),
+  /** `floating`: the controls are already floating, so no controls window is needed. */
+  z.object({ type: z.literal('record'), mic: z.boolean(), floating: z.boolean() }),
+  z.object({ type: z.literal('floating'), value: z.boolean() }),
+  z.object({
+    type: z.literal('control'),
+    action: z.enum(['pause', 'resume', 'marker', 'stop', 'discard']),
+  }),
+  z.object({ type: z.literal('library') }),
+  /** Keeps the service worker awake while the controls float. */
+  z.object({ type: z.literal('ping') }),
+]);
+export type ToolbarRequest = z.infer<typeof toolbarRequestSchema>;
+
+export type ToolbarEvent =
+  | { type: 'mic'; mic: boolean; allowed: boolean }
+  | { type: 'state'; state: ExtState }
+  /** Recording didn't start. No message: the person closed Chrome's share picker. */
+  | { type: 'failed'; message: string | null };
+
+export const micPrefSchema = z.object({ mic: z.boolean(), allowed: z.boolean() });
 
 export const authStatusSchema = z.object({ user: meSchema.nullable() });
 
@@ -131,6 +161,10 @@ export async function call<T>(msg: Envelope): Promise<T> {
   return reply.result;
 }
 
+/** True for a content script; false for the extension's own pages and worker. */
+export const isFromWebPage = (sender: chrome.runtime.MessageSender): boolean =>
+  !!sender.tab && !sender.url?.startsWith(chrome.runtime.getURL(''));
+
 /**
  * Wires a validated handler for one target. Returning true keeps the channel open for the async
  * reply, which Chrome requires.
@@ -139,12 +173,17 @@ export function listen<S extends z.ZodType>(
   target: 'offscreen' | 'background',
   schema: S,
   handler: (msg: z.infer<S>, sender: chrome.runtime.MessageSender) => Promise<unknown>,
+  /** Message types a content script (running in a web page) may send. None unless listed. */
+  fromPages: readonly string[] = [],
 ): void {
   chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
     if (!raw || typeof raw !== 'object' || (raw as { target?: string }).target !== target)
       return false;
     // Only our own extension's pages and worker may talk to us.
     if (sender.id !== chrome.runtime.id) return false;
+    // Content scripts share a process with the page they run in, so they get very little.
+    if (isFromWebPage(sender) && !fromPages.includes((raw as { type?: string }).type ?? ''))
+      return false;
     const parsed = schema.safeParse(raw);
     if (!parsed.success) {
       sendResponse({ ok: false, error: 'Invalid message' } satisfies Reply);

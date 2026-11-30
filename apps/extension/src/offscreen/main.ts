@@ -90,6 +90,17 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
       return state();
     case 'state':
       return state();
+    case 'mic.pref': {
+      // The same localStorage key the popup uses; every extension page shares it.
+      if (msg.on !== undefined) localStorage.setItem('cuecast:pref:mic', msg.on ? '1' : '0');
+      const status = await navigator.permissions
+        .query({ name: 'microphone' as PermissionName })
+        .catch(() => null);
+      return {
+        mic: localStorage.getItem('cuecast:pref:mic') === '1',
+        allowed: status?.state === 'granted',
+      };
+    }
     case 'share': {
       const link = await shareRecording(msg.recordingId);
       return { url: link.url, slug: link.slug };
