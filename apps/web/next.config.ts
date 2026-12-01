@@ -13,7 +13,8 @@ const securityHeaders = [
   { key: 'X-Frame-Options', value: 'DENY' },
   {
     key: 'Permissions-Policy',
-    value: 'display-capture=(self), microphone=(self), camera=(), geolocation=()',
+    // The camera is for recordings that draw you in a corner.
+    value: 'display-capture=(self), microphone=(self), camera=(self), geolocation=()',
   },
 ];
 
