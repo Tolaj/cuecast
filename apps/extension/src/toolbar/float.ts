@@ -9,6 +9,7 @@ interface DocumentPip {
     width: number;
     height: number;
     preferInitialWindowPlacement?: boolean;
+    disallowReturnToOpener?: boolean;
   }): Promise<Window>;
 }
 

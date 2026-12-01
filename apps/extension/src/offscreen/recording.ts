@@ -6,7 +6,10 @@ import {
   captureFrame,
   defaultRecordingName,
   makeThumbnail,
+  placeCircle,
+  type BubblePosition,
   type CaptureSource,
+  type PageSpot,
   type RecordingResult,
   type SourceName,
   type Sources,
@@ -14,7 +17,7 @@ import {
   type VideoQuality,
 } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
-import { readPrefs } from './prefs';
+import { readPrefs, writePrefs } from './prefs';
 
 /**
  * The extension's recorder. Recordings live in the extension's own IndexedDB (separate from the
@@ -38,6 +41,9 @@ export interface RecordingStatus {
   markers: Marker[];
   agent: string | null;
   sources: Sources;
+  picture: ScreenRecorder['picture'];
+  /** Where the running recording draws the camera. Null when not recording. */
+  cameraPosition: BubblePosition | null;
 }
 
 let status: RecordingStatus = {
@@ -46,12 +52,15 @@ let status: RecordingStatus = {
   markers: [],
   agent: null,
   sources: NO_SOURCES,
+  picture: null,
+  cameraPosition: null,
 };
 let onChange: (s: RecordingStatus) => void = () => {};
 let recorder: ScreenRecorder | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
 let meter: ReturnType<typeof setInterval> | null = null;
 let onLevel: (level: number) => void = () => {};
+let onCamera: (track: MediaStreamTrack | null) => void = () => {};
 /** How often the sound indicator in the floating controls moves. */
 const LEVEL_EVERY_MS = 100;
 let pendingTitle: string | undefined;
@@ -68,9 +77,16 @@ export function onRecordingLevel(fn: (level: number) => void): void {
   onLevel = fn;
 }
 
+/** Told the camera of the running recording whenever it changes: null while it is off. */
+export function onRecordingCamera(fn: (track: MediaStreamTrack | null) => void): void {
+  onCamera = fn;
+}
+
 export const getRecordingStatus = (): RecordingStatus => ({
   ...status,
   elapsedMs: recorder?.elapsedMs ?? status.elapsedMs,
+  picture: recorder?.picture ?? null,
+  cameraPosition: recorder?.cameraPosition ?? null,
 });
 
 function set(patch: Partial<RecordingStatus>): void {
@@ -105,6 +121,7 @@ function getRecorder(): ScreenRecorder {
     onStateChange: (state) => {
       // Together: "recording" with the sources not yet known would read as "no sound".
       set({ state, sources: recorder?.sources ?? NO_SOURCES });
+      onCamera(recorder?.cameraTrack ?? null);
       if (ticker) clearInterval(ticker);
       ticker = null;
       if (state === 'recording') ticker = setInterval(() => set({}), 1000);
@@ -117,7 +134,12 @@ function getRecorder(): ScreenRecorder {
         }, LEVEL_EVERY_MS);
       }
     },
-    onSourcesChange: (sources) => set({ sources }),
+    onSourcesChange: (sources) => {
+      set({ sources });
+      onCamera(recorder?.cameraTrack ?? null);
+    },
+    // Where the camera's circle lies depends on the picture's size: say it at once.
+    onPictureChange: () => set({}),
     onChunk: (chunk, index) => {
       const c = crash;
       const r = recorder;
@@ -178,6 +200,9 @@ export async function startRecording(opts: {
   mic: boolean;
   micDeviceId?: string | undefined;
   camera?: boolean | undefined;
+  /** Where the toolbar showed the camera: the video's circle starts just there. */
+  spot?: PageSpot | undefined;
+  zoom?: number | undefined;
   quality?: VideoQuality | undefined;
   title?: string | undefined;
   agent?: string | undefined;
@@ -194,6 +219,9 @@ export async function startRecording(opts: {
     await r.start({
       ...(micDeviceId ? { micDeviceId } : {}),
       camera: !!opts.camera,
+      cameraPosition: opts.spot
+        ? (picture) => placeCircle(picture, opts.spot!, opts.zoom)
+        : prefs.cameraPosition,
       quality: opts.quality ?? { resolution: prefs.resolution, frameRate: prefs.frameRate },
       ...(opts.source ? { source: opts.source } : {}),
       systemAudio: opts.audio,
@@ -262,6 +290,18 @@ export function addMarker(label?: string): Marker {
 }
 
 export const setSource = (source: SourceName, on: boolean) => live().setSource(source, on);
+export const drawScreen = (canvas: OffscreenCanvas, width: number): boolean =>
+  !!recorder?.drawScreen(canvas, width);
+
+/**
+ * Moves the camera in a running recording. With none running, remembers the place for the next
+ * preview; while one runs, the toolbar says what to remember, as it knows the page.
+ */
+export function setCameraPosition(position: BubblePosition): void {
+  // Not announced: a drag sends many of these, and the next report carries it anyway.
+  if (recorder && recorder.state !== 'idle') recorder.setCameraPosition(position);
+  else writePrefs({ cameraPosition: position });
+}
 export const pauseRecording = () => live().pause();
 export const resumeRecording = () => live().resume();
 

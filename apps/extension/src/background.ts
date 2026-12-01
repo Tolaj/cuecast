@@ -15,6 +15,7 @@ import {
   isFromWebPage,
   levelSchema,
   listen,
+  screenSchema,
   setupSchema,
   toolbarRequestSchema,
   type Envelope,
@@ -24,7 +25,7 @@ import {
   type ToolbarEvent,
   type ToolbarRequest,
 } from './shared/messages';
-import { resizeFloating } from './shared/float-size';
+import { CONTROLS_WINDOW, resizeFloating } from './shared/float-size';
 import { openPermissionWindow } from './shared/permission-window';
 
 /**
@@ -420,8 +421,6 @@ worker.addEventListener('push', (event) => {
 
 // ---------- Floating controls ----------
 
-const CONTROLS_W = 272;
-const CONTROLS_H = 140;
 let controlsBusy: Promise<void> = Promise.resolve();
 
 /**
@@ -444,8 +443,8 @@ function syncControlsWindow(live: boolean): Promise<void> {
       const base: chrome.windows.CreateData = {
         url: chrome.runtime.getURL('controls.html'),
         type: 'popup',
-        width: CONTROLS_W,
-        height: CONTROLS_H,
+        width: CONTROLS_WINDOW.width,
+        height: CONTROLS_WINDOW.height,
         // In front, so it can't open hidden behind the browser (macOS puts unfocused new windows
         // at the back). From there, "Keep on top" floats it above everything.
         focused: true,
@@ -454,7 +453,7 @@ function syncControlsWindow(live: boolean): Promise<void> {
       // back to letting it choose.
       const placed =
         near?.left !== undefined && near.width !== undefined && near.top !== undefined
-          ? { left: near.left + near.width - CONTROLS_W - 24, top: near.top + 96 }
+          ? { left: near.left + near.width - CONTROLS_WINDOW.width - 24, top: near.top + 96 }
           : {};
       const win = await chrome.windows
         .create({ ...base, ...placed })
@@ -475,6 +474,8 @@ const toolbars = new Set<chrome.runtime.Port>();
 const floating = new Set<chrome.runtime.Port>();
 /** Toolbars showing the camera preview right now. */
 const previews = new Set<chrome.runtime.Port>();
+/** Toolbars whose recording is starting or running. */
+const sessions = new Set<chrome.runtime.Port>();
 /** A recording is starting or running: the icon then opens the popup with its controls. */
 let busy = false;
 
@@ -563,9 +564,13 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
       await openPermissionWindow(msg.device);
       return;
     case 'record':
+      sessions.add(port);
       if (msg.floating) floating.add(port);
+      void tellZoom(port);
       try {
         const { prefs, allowed } = await setup();
+        const tabId = port.sender?.tab?.id;
+        const zoom = tabId === undefined ? 1 : await chrome.tabs.getZoom(tabId).catch(() => 1);
         // Chrome's share picker asks what to record.
         await toOffscreen({
           target: 'offscreen',
@@ -574,17 +579,28 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
           // Record never asks for permission: what isn't allowed is simply left out.
           mic: prefs.mic && allowed.mic,
           camera: prefs.camera && allowed.camera,
+          spot: msg.spot,
+          zoom,
           quality: { resolution: prefs.resolution, frameRate: prefs.frameRate },
           ...(prefs.micDeviceId ? { micDeviceId: prefs.micDeviceId } : {}),
         });
       } catch (e) {
         floating.delete(port);
+        sessions.delete(port);
         const { code, message } = e as Error & { code?: string };
         tell(port, { type: 'failed', message: code === 'picker-cancelled' ? null : message });
       }
       return;
     case 'floating':
+      // Also how a toolbar says it is still recording, after this worker restarted.
+      sessions.add(port);
       setFloating(port, msg.value);
+      return;
+    case 'screen':
+      await toOffscreen({ target: 'offscreen', type: 'screen.preview' });
+      return;
+    case 'camera-position':
+      await toOffscreen({ target: 'offscreen', type: 'camera.position', position: msg.position });
       return;
     case 'resize': {
       // Only ever the window this tab floated.
@@ -617,6 +633,7 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
       await chrome.tabs.create({ url: chrome.runtime.getURL('library.html') });
       return;
     case 'ping':
+      sessions.add(port);
       return;
   }
 }
@@ -632,15 +649,52 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => {
     toolbars.delete(port);
     if (previews.delete(port)) void syncPreview();
+    sessions.delete(port);
     if (floating.delete(port)) void refreshControls();
   });
 });
 
-// Camera preview pictures go on to the toolbars showing them.
+/** Putting something on a page exactly where the recording draws it needs the page's zoom. */
+async function tellZoom(port: chrome.runtime.Port): Promise<void> {
+  const tabId = port.sender?.tab?.id;
+  if (tabId === undefined) return;
+  const value = await chrome.tabs.getZoom(tabId).catch(() => null);
+  if (value !== null) tell(port, { type: 'zoom', value });
+}
+
+chrome.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => {
+  for (const port of sessions)
+    if (port.sender?.tab?.id === tabId) tell(port, { type: 'zoom', value: newZoomFactor });
+});
+
+// Whether you're still on the page you started from: its window, not another app or window.
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  void (async () => {
+    if (windowId !== chrome.windows.WINDOW_ID_NONE) {
+      // Touching a floating window says nothing about where you are.
+      const win = await chrome.windows.get(windowId).catch(() => null);
+      if (win?.alwaysOnTop) return;
+    }
+    for (const port of sessions)
+      tell(port, { type: 'focus', value: windowId === port.sender?.tab?.windowId });
+  })();
+});
+
+// Camera pictures go on to the toolbars that show them.
 chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
   if ((raw as { type?: unknown })?.type !== 'frame' || isFromWebPage(sender)) return false;
   const msg = frameSchema.safeParse(raw);
-  if (msg.success) for (const port of previews) tell(port, { type: 'frame', data: msg.data.data });
+  if (msg.success)
+    for (const port of new Set([...previews, ...sessions]))
+      tell(port, { type: 'frame', data: msg.data.data });
+  return false;
+});
+
+// Pictures of the recorded screen go on to the toolbar recording it.
+chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
+  if ((raw as { type?: unknown })?.type !== 'screen' || isFromWebPage(sender)) return false;
+  const msg = screenSchema.safeParse(raw);
+  if (msg.success) for (const port of sessions) tell(port, { type: 'screen', data: msg.data.data });
   return false;
 });
 

@@ -1,4 +1,15 @@
-import { FRAME_RATES, RESOLUTIONS, formatDuration, resolutionLabel } from '@cuecast/core';
+import {
+  BOTTOM_LEFT,
+  COVER,
+  FRAME_RATES,
+  RESOLUTIONS,
+  bubblePosition,
+  bubbleRect,
+  captureStage,
+  formatDuration,
+  resolutionLabel,
+  type BubblePosition,
+} from '@cuecast/core';
 import {
   CameraIcon,
   CameraOffIcon,
@@ -15,7 +26,7 @@ import {
 } from '@cuecast/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { TOOLBAR_PORT } from '../shared/config';
+import { E2E, TOOLBAR_PORT } from '../shared/config';
 import { planResize } from '../shared/float-size';
 // Types only: the schemas would add the validation library to every page.
 import type { ExtState, RecPrefs, Setup, ToolbarEvent, ToolbarRequest } from '../shared/messages';
@@ -30,7 +41,15 @@ const ASK_AGAIN_MS = 2_000;
 const ONE_TIME_WITHIN_MS = 30_000;
 /** How often the preview says it is still being watched. */
 const STILL_WATCHING_MS = 10_000;
-const HEIGHTS = { closed: RECORDER_SIZE.height, open: RECORDER_SIZE.openHeight };
+/** How long after a drag the extension's own idea of the camera's place is ignored. */
+const SETTLES_MS = 600;
+/** How often to check where the browser window is, which moves without saying so. */
+const LOOK_AGAIN_MS = 500;
+/** How often to ask again for pictures of the screen while they are shown. */
+const PICTURES_AGAIN_MS = 2_000;
+/** A narrow page: before recording, the circle stays above the toolbar. */
+const NARROW_PX = 1000;
+const TOOLBAR_ROOM_PX = 72;
 
 /**
  * The toolbar the extension icon puts into a page: record, what to record with (microphone,
@@ -46,6 +65,24 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   const [growsDown, setGrowsDown] = useState(false);
   const down = useRef(false);
   const preview = useRef<HTMLCanvasElement>(null);
+  const face = useRef<HTMLCanvasElement>(null);
+  /** The recorded screen, behind your face in the floating controls. */
+  const screen = useRef<HTMLCanvasElement>(null);
+  /** Where the camera is, on the page, in the floating controls and in the recording. */
+  const [position, setPosition] = useState<BubblePosition>(BOTTOM_LEFT);
+  const movedAt = useRef(0);
+  /** Another tab or another app is in front, so the page you started from isn't. */
+  const [hidden, setHidden] = useState(false);
+  const [focused, setFocused] = useState(true);
+  const awayAsSeen = useRef(false);
+  /** The floating window has the keyboard: it was just clicked or dragged. */
+  const floatFocused = useRef(false);
+  /** The floating controls are open, and whether because they are pointed at. */
+  const [open, setOpen] = useState(false);
+  const [pointed, setPointed] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  /** Counts the looks at the window, so the page's circle follows it. */
+  const [, setLook] = useState(0);
   /** Chrome said yes for this a moment ago. If it doesn't stay, it was "Allow this time". */
   const granted = useRef<{ device: 'mic' | 'camera'; at: number } | null>(null);
   /** `starting` until the first picture arrives. */
@@ -79,10 +116,19 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   }, []);
 
   const onEvent = useRef<(e: ToolbarEvent) => void>(() => {});
+  const settle = (to: BubblePosition | undefined) => {
+    if (to && Date.now() - movedAt.current > SETTLES_MS) setPosition(to);
+  };
   onEvent.current = (e) => {
     if (e.type === 'frame') {
-      const canvas = preview.current;
-      if (canvas) void drawFrame(canvas, e.data).then(() => setPicture('live'));
+      const canvases = [preview.current, face.current];
+      if (canvases.some(Boolean)) void drawFrame(canvases, e.data).then(() => setPicture('live'));
+    } else if (e.type === 'focus') {
+      setFocused(e.value);
+    } else if (e.type === 'screen') {
+      if (screen.current) void drawFrame([screen.current], e.data);
+    } else if (e.type === 'zoom') {
+      setZoom(e.value);
     } else if (e.type === 'granted') {
       granted.current = { device: e.device, at: Date.now() };
       if (e.device === 'camera' && wantsCamera.current) {
@@ -98,6 +144,8 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
       level.current = e.level;
     } else if (e.type === 'setup') {
       setSetup(e.setup);
+      // While recording, the recorder says where the camera is.
+      if (!session) settle(e.setup.prefs.cameraPosition);
       const recent = granted.current;
       if (!recent || Date.now() - recent.at > ONE_TIME_WITHIN_MS) {
         // Nothing to follow up.
@@ -118,6 +166,8 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
       setError(e.message);
     } else {
       setState(e.state);
+      // Before the first frame it still says where the last preview was.
+      if (e.state.picture) settle(e.state.cameraPosition);
       const r = e.state.recording;
       if (r === 'recording' || r === 'paused') started.current = true;
       // Saved or discarded: the toolbar has done its job.
@@ -170,6 +220,40 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
     return () => clearInterval(t);
   }, [session, post]);
 
+  useEffect(() => {
+    const seen = () => setHidden(document.visibilityState === 'hidden');
+    const back = () => setFocused(true);
+    const away = () => setFocused(false);
+    const returned = () => {
+      floatFocused.current = false;
+      back();
+    };
+    seen();
+    document.addEventListener('visibilitychange', seen);
+    window.addEventListener('focus', back);
+    // Tests can't switch tabs or apps in a headless browser.
+    if (E2E) {
+      window.addEventListener('cuecast-e2e-away', away);
+      window.addEventListener('cuecast-e2e-back', returned);
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      window.removeEventListener('focus', back);
+      window.removeEventListener('cuecast-e2e-away', away);
+      window.removeEventListener('cuecast-e2e-back', returned);
+    };
+  }, []);
+
+  useEffect(() => {
+    const look = () => setLook((n) => n + 1);
+    window.addEventListener('resize', look);
+    const t = session ? setInterval(look, LOOK_AGAIN_MS) : null;
+    return () => {
+      window.removeEventListener('resize', look);
+      if (t) clearInterval(t);
+    };
+  }, [session]);
+
   // A click anywhere else on the page closes the menu.
   useEffect(() => {
     if (!menu) return;
@@ -185,8 +269,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   const micOn = !!prefs?.mic && !!setup?.allowed.mic;
   const cameraOn = !!prefs?.camera && !!setup?.allowed.camera;
 
-  // You see yourself before recording. Once it starts, the camera is drawn into the video, and a
-  // second picture on the page would be recorded too.
+  // Before recording, a camera is opened just to show you.
   const previewing = cameraOn && !session;
   useEffect(() => {
     if (!previewing) return;
@@ -230,7 +313,123 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
     }
   };
 
+  // Where the camera shows. On the page, exactly where the recording draws it, since the page
+  // may be what is recorded. In the floating controls while the page can't show you.
+  const recorded = session && (state?.recording === 'recording' || state?.recording === 'paused');
+  const showBubble = session ? (recorded ? state?.sources?.camera === true : cameraOn) : previewing;
+  const video = recorded ? state?.picture : null;
+  /** The page's height the circle had before recording, clear of the toolbar. */
+  const beforeHeight =
+    window.innerWidth <= NARROW_PX ? window.innerHeight - TOOLBAR_ROOM_PX : window.innerHeight;
+  /** The circle's square on a stage, in the page's pixels. */
+  const on = (stage: { left: number; top: number; width: number; height: number }) => {
+    // Before recording it has the usual size and a place on the page.
+    const at = video ? position : { x: position.x, y: position.y };
+    const circle = bubbleRect(stage.width, stage.height, at);
+    // On a recorded page the video's circle is a touch larger than this one, which hides under it.
+    const size = video ? circle.size / COVER : circle.size;
+    const inset = (circle.size - size) / 2;
+    return { left: stage.left + circle.x + inset, top: stage.top + circle.y + inset, size, inset };
+  };
+  const stage = video
+    ? captureStage(video.surface, video, window, zoom)
+    : { left: 0, top: 0, width: window.innerWidth, height: beforeHeight };
+  const box = on(stage);
+  // Not while the floating window is pointed at or has just been clicked, which says nothing
+  // about where you are.
+  if (!pointed && (hidden || !floatFocused.current)) awayAsSeen.current = hidden || !focused;
+  // Away from the page you started from (which shows you itself), the floating controls can
+  // show the recording in small, to move your camera in, when pointed at.
+  const frameOffered = recorded && showBubble && awayAsSeen.current;
+  const showFrame = pointed && frameOffered;
+
+  const move = (to: BubblePosition) => {
+    movedAt.current = Date.now();
+    // Dragging says where, never how large.
+    const next = { ...(video ? position : {}), x: to.x, y: to.y };
+    setPosition(next);
+    post({ type: 'camera-position', position: next });
+    if (!video) return;
+    // Remembered for next time as a place on the page.
+    const there = bubbleRect(stage.width, stage.height, next);
+    const onPage = bubblePosition(
+      window.innerWidth,
+      beforeHeight,
+      stage.left + there.x,
+      stage.top + there.y,
+    );
+    post({ type: 'prefs', set: { cameraPosition: onPage } });
+  };
+  const travel = () => {
+    const at = video ? position : { x: position.x, y: position.y };
+    const first = bubbleRect(stage.width, stage.height, { ...at, x: 0, y: 0 });
+    const last = bubbleRect(stage.width, stage.height, { ...at, x: 1, y: 1 });
+    return {
+      left: stage.left + first.x + box.inset,
+      top: stage.top + first.y + box.inset,
+      width: last.x - first.x,
+      height: last.y - first.y,
+      keep: {
+        left: 0,
+        top: 0,
+        right: window.innerWidth - box.size,
+        bottom: window.innerHeight - box.size,
+      },
+    };
+  };
+
+  // The floating window is as tall as what it shows.
+  useEffect(() => {
+    if (!pip) return;
+    const smallest = RECORDER_SIZE.height;
+    const height =
+      (open ? RECORDER_SIZE.openHeight : smallest) + (showFrame ? RECORDER_SIZE.cameraHeight : 0);
+    const plan = planResize(pip, height, smallest, down.current);
+    down.current = plan.down;
+    setGrowsDown(plan.down);
+    post({ type: 'resize', ...plan });
+  }, [pip, open, showFrame, post]);
+
+  // Pictures of the screen come only while the frame shows them.
+  useEffect(() => {
+    if (!showFrame) return;
+    const ask = () => post({ type: 'screen' });
+    ask();
+    // The floating window's clock where it shows them: the page behind it may be hidden.
+    const clock = pip ?? window;
+    const t = clock.setInterval(ask, PICTURES_AGAIN_MS);
+    return () => clock.clearInterval(t);
+  }, [showFrame, pip, post]);
+
+  const bubble = showBubble && (
+    <CameraPreview
+      ref={preview}
+      picture={picture}
+      box={box}
+      position={position}
+      travel={travel}
+      onMove={move}
+    />
+  );
+
   const record = async () => {
+    // Where you see yourself now is where the video starts with you.
+    const spot = {
+      circle: { left: box.left, top: box.top, size: box.size },
+      view: {
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        outerWidth: window.outerWidth,
+        outerHeight: window.outerHeight,
+        screenX: window.screenX,
+        screenY: window.screenY,
+        screen: {
+          width: window.screen.width,
+          height: window.screen.height,
+          availLeft: (window.screen as Screen & { availLeft?: number }).availLeft ?? 0,
+        },
+      },
+    };
     setMenu(null);
     setError(null);
     started.current = false;
@@ -242,10 +441,14 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
           width: RECORDER_SIZE.width,
           height: RECORDER_SIZE.height,
           preferInitialWindowPlacement: true,
+          // The title bar's "back to tab" button would only get in the way.
+          disallowReturnToOpener: true,
         })
         .catch(() => null)) ?? null;
     if (win) {
       mount.current = dress(win);
+      win.addEventListener('focus', () => (floatFocused.current = true));
+      win.addEventListener('blur', () => (floatFocused.current = false));
       win.addEventListener('pagehide', () => {
         if (float.current !== win) return;
         float.current = null;
@@ -260,8 +463,12 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
     setGrowsDown(false);
     wantsSound.current = prefs?.systemAudio ?? true;
     wantsCamera.current = false;
+    floatFocused.current = false;
+    setFocused(true);
+    setOpen(false);
+    setPointed(false);
     setWarning(undefined);
-    post({ type: 'record', floating: !!win });
+    post({ type: 'record', floating: !!win, spot });
   };
 
   const control = (action: 'pause' | 'resume' | 'marker' | 'stop' | 'discard') => () =>
@@ -269,7 +476,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
 
   if (session) {
     const r = state?.recording;
-    return pip
+    const float = pip
       ? createPortal(
           <RecorderWidget
             state={
@@ -302,18 +509,34 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
                 ? NO_SOUND_WARNING
                 : undefined)
             }
+            camera={
+              frameOffered && video
+                ? {
+                    aspect: video.width / video.height,
+                    position,
+                    size: position.size,
+                    onMove: move,
+                    picture: <canvas ref={face} width={480} height={480} />,
+                    screen: <canvas ref={screen} width={448} height={280} />,
+                  }
+                : undefined
+            }
             growsDown={growsDown}
-            onOpenChange={(open) => {
-              const plan = planResize(pip, open, HEIGHTS, down.current);
-              down.current = plan.down;
-              setGrowsDown(plan.down);
-              post({ type: 'resize', ...plan });
+            onOpenChange={(nowOpen, nowPointed) => {
+              setOpen(nowOpen);
+              setPointed(nowPointed);
             }}
             className="h-screen"
           />,
           mount.current!,
         )
       : null;
+    return (
+      <>
+        {bubble}
+        {float}
+      </>
+    );
   }
 
   const microphones = setup?.microphones ?? [];
@@ -371,7 +594,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      {previewing && <CameraPreview ref={preview} picture={picture} />}
+      {bubble}
       {error && !menu && (
         <p className="note" role="alert">
           {error}

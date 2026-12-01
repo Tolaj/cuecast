@@ -1,6 +1,6 @@
 /**
- * The floating controls grow a second row while pointed at. Chrome lets only an extension resize
- * that window without a click.
+ * The floating controls grow a second row while pointed at, and a frame for the camera. Chrome
+ * lets only an extension resize that window without a click.
  */
 
 export interface FloatResize {
@@ -10,22 +10,25 @@ export interface FloatResize {
   down: boolean;
 }
 
+/** The separate controls window, which holds both rows all the time. */
+export const CONTROLS_WINDOW = { width: 272, height: 140 };
+
 /**
- * Worked out by the page showing the controls, which knows the screen. `heights` are those of the
- * controls themselves.
+ * Worked out by the page showing the controls, which knows the screen. `height` is the controls'
+ * own, `smallest` their height with nothing opened: only from there is the direction chosen
+ * again, so the first row stays put while the window is larger.
  */
 export function planResize(
   win: Window,
-  open: boolean,
-  heights: { closed: number; open: number },
+  height: number,
+  smallest: number,
   wasDown: boolean,
 ): FloatResize {
-  const frame = win.outerHeight - win.innerHeight;
+  const total = win.outerHeight - win.innerHeight + height;
+  const more = total - win.outerHeight;
   const top = (win.screen as Screen & { availTop?: number }).availTop ?? 0;
-  return {
-    height: frame + (open ? heights.open : heights.closed),
-    down: open ? win.screenY - (heights.open - heights.closed) < top : wasDown,
-  };
+  const choose = more > 0 && win.innerHeight <= smallest + 1;
+  return { height: total, down: choose ? win.screenY - more < top : wasDown };
 }
 
 async function floatingWindow(openerTabId: number): Promise<chrome.windows.Window | undefined> {

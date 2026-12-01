@@ -17,12 +17,38 @@ const resolutionSchema = z.enum(['original', '1080p', '720p']);
 const frameRateSchema = z.union([z.literal(30), z.literal(60)]);
 const qualitySchema = z.object({ resolution: resolutionSchema, frameRate: frameRateSchema });
 const deviceIdSchema = z.string().max(500);
+/** Where the camera's circle is: a share of the room it has to move in, on both axes. */
+const positionSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  /** Its diameter as a share of the picture's shorter side. */
+  size: z.number().positive().max(1).optional(),
+});
+/** Where a page showed the circle before recording, so the video starts with it just there. */
+const pageSpotSchema = z.object({
+  circle: z.object({ left: z.number(), top: z.number(), size: z.number().positive() }),
+  view: z.object({
+    innerWidth: z.number().positive(),
+    innerHeight: z.number().positive(),
+    outerWidth: z.number().positive(),
+    outerHeight: z.number().positive(),
+    screenX: z.number(),
+    screenY: z.number(),
+    screen: z.object({
+      width: z.number().positive(),
+      height: z.number().positive(),
+      availLeft: z.number().optional(),
+    }),
+  }),
+});
 
 /** What to record with, as chosen on the toolbar. */
 export const recPrefsSchema = z.object({
   mic: z.boolean(),
   micDeviceId: deviceIdSchema.nullable(),
   camera: z.boolean(),
+  /** Where the camera was last put. */
+  cameraPosition: positionSchema,
   systemAudio: z.boolean(),
   resolution: resolutionSchema,
   frameRate: frameRateSchema,
@@ -47,6 +73,12 @@ export const extStateSchema = z.object({
   hostedLinks: z.number(),
   /** The running recording's microphone, camera and shared sound. */
   sources: sourcesSchema.optional(),
+  /** The recorded picture's size and what is captured, while recording. */
+  picture: z
+    .object({ width: z.number(), height: z.number(), surface: z.string().nullable() })
+    .nullable()
+    .optional(),
+  cameraPosition: positionSchema.optional(),
 });
 export type ExtState = z.infer<typeof extStateSchema>;
 
@@ -65,10 +97,17 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
     /** Microphone and quality default to the saved choices. The camera is off unless asked for. */
     micDeviceId: deviceIdSchema.optional(),
     camera: z.boolean().optional(),
+    /** From the toolbar: where its preview circle was, and the page's zoom. */
+    spot: pageSpotSchema.optional(),
+    zoom: z.number().positive().optional(),
     quality: qualitySchema.optional(),
     title: z.string().max(200).optional(),
   }),
   z.object({ type: z.literal('rec.source'), source: sourceSchema, on: z.boolean() }),
+  /** The camera's circle was dragged: the recording and the saved choice follow. */
+  z.object({ type: z.literal('camera.position'), position: positionSchema }),
+  /** Small pictures of the screen being recorded, for a few seconds from now. */
+  z.object({ type: z.literal('screen.preview') }),
   /** Camera pictures for the toolbar's preview. */
   z.object({ type: z.literal('preview'), on: z.boolean() }),
   z.object({ type: z.literal('rec.pause') }),
@@ -165,15 +204,18 @@ export const toolbarRequestSchema = z.discriminatedUnion('type', [
   /** Opens the page where Chrome asks for the microphone or the camera. */
   z.object({ type: z.literal('allow'), device: z.enum(['mic', 'camera']) }),
   /** `floating`: the controls are already floating, so no controls window is needed. */
-  z.object({ type: z.literal('record'), floating: z.boolean() }),
+  z.object({ type: z.literal('record'), floating: z.boolean(), spot: pageSpotSchema }),
   z.object({ type: z.literal('floating'), value: z.boolean() }),
   /** Grow the floating window for its second row, or shrink it again. */
   z.object({
     type: z.literal('resize'),
-    height: z.number().int().min(40).max(200),
+    height: z.number().int().min(40).max(400),
     down: z.boolean(),
   }),
   z.object({ type: z.literal('source'), source: sourceSchema, on: z.boolean() }),
+  z.object({ type: z.literal('camera-position'), position: positionSchema }),
+  /** The floating controls show the recorded screen: keep its pictures coming. */
+  z.object({ type: z.literal('screen') }),
   /** The toolbar shows, or stops showing, the camera preview. */
   z.object({ type: z.literal('preview'), on: z.boolean() }),
   z.object({
@@ -188,7 +230,7 @@ export type ToolbarRequest = z.infer<typeof toolbarRequestSchema>;
 
 export type ToolbarEvent =
   | { type: 'setup'; setup: Setup }
-  /** One picture of the camera preview, a base64 JPEG. */
+  /** One picture of the camera, a base64 JPEG: the preview, or the camera being recorded. */
   | { type: 'frame'; data: string }
   /** Chrome said yes in the permission window. Whether it lasts shows once that has closed. */
   | { type: 'granted'; device: 'mic' | 'camera' }
@@ -197,6 +239,12 @@ export type ToolbarEvent =
   /** The camera couldn't be opened for the preview. */
   | { type: 'preview-failed' }
   | { type: 'state'; state: ExtState }
+  /** Whether the toolbar's own browser window has the keyboard, while recording. */
+  | { type: 'focus'; value: boolean }
+  /** One small picture of the screen being recorded, a base64 JPEG. */
+  | { type: 'screen'; data: string }
+  /** The page's zoom, while recording. */
+  | { type: 'zoom'; value: number }
   /** How loud the recorded sound is right now, 0 to 1. */
   | { type: 'level'; level: number }
   /** Recording didn't start. No message: the person closed Chrome's share picker. */
@@ -205,6 +253,12 @@ export type ToolbarEvent =
 export const frameSchema = z.object({
   target: z.literal('ui'),
   type: z.literal('frame'),
+  data: z.string().max(400_000),
+});
+
+export const screenSchema = z.object({
+  target: z.literal('ui'),
+  type: z.literal('screen'),
   data: z.string().max(400_000),
 });
 
@@ -224,7 +278,8 @@ export type Envelope =
   | ({ target: 'background' } & BackgroundRequest)
   | { target: 'ui'; type: 'state'; state: ExtState }
   | { target: 'ui'; type: 'level'; level: number }
-  | { target: 'ui'; type: 'frame'; data: string };
+  | { target: 'ui'; type: 'frame'; data: string }
+  | { target: 'ui'; type: 'screen'; data: string };
 
 /** Sends to one context and unwraps the reply, throwing on errors. */
 export async function call<T>(msg: Envelope): Promise<T> {

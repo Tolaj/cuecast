@@ -1,4 +1,4 @@
-import { toQuality } from '@cuecast/core';
+import { BOTTOM_LEFT, toQuality, type BubblePosition } from '@cuecast/core';
 import type { RecPrefs, Setup } from '../shared/messages';
 
 /**
@@ -11,6 +11,12 @@ const flag = (name: string, initial: boolean) => {
   return raw === null ? initial : raw === '1';
 };
 
+function readPosition(): BubblePosition {
+  const [x, y] = (localStorage.getItem(key('cameraPosition')) ?? '').split(',').map(Number);
+  const ok = (n: number | undefined): n is number => n !== undefined && n >= 0 && n <= 1;
+  return ok(x) && ok(y) ? { x, y } : BOTTOM_LEFT;
+}
+
 export function readPrefs(): RecPrefs {
   const quality = toQuality(
     localStorage.getItem(key('resolution')),
@@ -20,6 +26,7 @@ export function readPrefs(): RecPrefs {
     mic: flag('mic', false),
     micDeviceId: localStorage.getItem(key('micDevice')),
     camera: flag('camera', false),
+    cameraPosition: readPosition(),
     systemAudio: flag('audio', true),
     ...quality,
   };
@@ -31,6 +38,8 @@ export function writePrefs(set: Partial<RecPrefs>): void {
     const value = set[field as keyof typeof flags];
     if (value !== undefined) localStorage.setItem(key(name), value ? '1' : '0');
   }
+  if (set.cameraPosition)
+    localStorage.setItem(key('cameraPosition'), `${set.cameraPosition.x},${set.cameraPosition.y}`);
   if (set.micDeviceId) localStorage.setItem(key('micDevice'), set.micDeviceId);
   if (set.resolution) localStorage.setItem(key('resolution'), set.resolution);
   if (set.frameRate) localStorage.setItem(key('fps'), String(set.frameRate));

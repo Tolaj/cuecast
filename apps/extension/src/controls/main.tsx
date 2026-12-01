@@ -1,13 +1,17 @@
-import { formatDuration } from '@cuecast/core';
+import { BOTTOM_LEFT, formatDuration, type BubblePosition } from '@cuecast/core';
 import { RECORDER_SIZE, RecorderWidget } from '@cuecast/ui';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { planResize, resizeFloating } from '../shared/float-size';
-import { call, levelSchema } from '../shared/messages';
+import { CONTROLS_WINDOW, planResize, resizeFloating } from '../shared/float-size';
+import { call, frameSchema, levelSchema, screenSchema } from '../shared/messages';
+import { drawFrame } from '../toolbar/CameraPreview';
 import { useExtState } from '../ui/hooks';
 import '../ui/styles.css';
 
-const FLOAT_HEIGHTS = { closed: RECORDER_SIZE.height, open: RECORDER_SIZE.openHeight };
+/** How often to ask again for pictures while they are shown. */
+const PICTURES_AGAIN_MS = 2_000;
+/** How long after a drag the extension's own idea of the camera's place is ignored. */
+const SETTLES_MS = 600;
 
 /** Chrome's Document Picture-in-Picture: a small window that stays above every other window. */
 interface DocumentPip {
@@ -15,6 +19,7 @@ interface DocumentPip {
     width: number;
     height: number;
     preferInitialWindowPlacement?: boolean;
+    disallowReturnToOpener?: boolean;
   }): Promise<Window>;
   window: Window | null;
 }
@@ -31,24 +36,73 @@ const send = (type: 'rec.pause' | 'rec.resume' | 'rec.marker' | 'rec.stop' | 're
 function Controls({ onFirstClick, floating }: { onFirstClick?: () => void; floating?: Window }) {
   const s = useExtState();
   const level = useRef(0);
+  const face = useRef<HTMLCanvasElement>(null);
+  const screen = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const onMessage = (raw: unknown) => {
       const msg = levelSchema.safeParse(raw);
       if (msg.success) level.current = msg.data.level;
+      const frame = frameSchema.safeParse(raw);
+      if (frame.success && face.current) void drawFrame([face.current], frame.data.data);
+      const shot = screenSchema.safeParse(raw);
+      if (shot.success && screen.current) void drawFrame([screen.current], shot.data.data);
     };
     chrome.runtime.onMessage.addListener(onMessage);
     return () => chrome.runtime.onMessage.removeListener(onMessage);
   }, []);
+  const live = s.recording === 'recording' || s.recording === 'paused';
+  const camera = live && s.sources?.camera === true;
+  const [position, setPosition] = useState<BubblePosition>(BOTTOM_LEFT);
+  const movedAt = useRef(0);
+  useEffect(() => {
+    if (s.cameraPosition && Date.now() - movedAt.current > SETTLES_MS)
+      setPosition(s.cameraPosition);
+  }, [s.cameraPosition]);
+  const move = (to: BubblePosition) => {
+    movedAt.current = Date.now();
+    // Dragging says where, never how large.
+    const next = { ...position, x: to.x, y: to.y };
+    setPosition(next);
+    void call({ target: 'offscreen', type: 'camera.position', position: next }).catch(() => {});
+  };
+
+  const [open, setOpen] = useState(false);
+  const [pointed, setPointed] = useState(false);
+  // The separate window shows everything all the time; floating, the frame comes when pointed at.
+  const showFrame = camera && (pointed || !floating);
+  useEffect(() => {
+    if (!showFrame) return;
+    const ask = () => void call({ target: 'offscreen', type: 'screen.preview' }).catch(() => {});
+    const clock = floating ?? window;
+    ask();
+    const t = clock.setInterval(ask, PICTURES_AGAIN_MS);
+    return () => clock.clearInterval(t);
+  }, [showFrame, floating]);
   const [growsDown, setGrowsDown] = useState(false);
   const down = useRef(false);
-  const resize = async (open: boolean) => {
-    if (!floating) return;
-    const plan = planResize(floating, open, FLOAT_HEIGHTS, down.current);
-    down.current = plan.down;
-    setGrowsDown(plan.down);
-    const tab = await chrome.tabs.getCurrent();
-    if (tab?.id !== undefined) await resizeFloating(tab.id, plan);
-  };
+  /** The window has been resized for the camera, so it has to be put back without it. */
+  const grown = useRef(false);
+  useEffect(() => {
+    const frame = showFrame ? RECORDER_SIZE.cameraHeight : 0;
+    void (async () => {
+      if (!floating) {
+        // The separate window: only the camera's frame changes its height.
+        if (!showFrame && !grown.current) return;
+        grown.current = showFrame;
+        const own = await chrome.windows.getCurrent();
+        if (own.id !== undefined)
+          await chrome.windows.update(own.id, { height: CONTROLS_WINDOW.height + frame });
+        return;
+      }
+      const smallest = RECORDER_SIZE.height;
+      const height = (open ? RECORDER_SIZE.openHeight : smallest) + frame;
+      const plan = planResize(floating, height, smallest, down.current);
+      down.current = plan.down;
+      setGrowsDown(plan.down);
+      const tab = await chrome.tabs.getCurrent();
+      if (tab?.id !== undefined) await resizeFloating(tab.id, plan);
+    })().catch(() => {});
+  }, [floating, open, showFrame]);
   const state =
     s.recording === 'recording' || s.recording === 'paused'
       ? s.recording
@@ -82,8 +136,27 @@ function Controls({ onFirstClick, floating }: { onFirstClick?: () => void; float
         }
         // The separate controls window keeps one size, so it shows everything.
         alwaysOpen={!floating}
+        camera={
+          camera
+            ? {
+                aspect: s.picture ? s.picture.width / s.picture.height : 16 / 10,
+                position,
+                size: position.size,
+                onMove: move,
+                picture: <canvas ref={face} width={480} height={480} />,
+                screen: <canvas ref={screen} width={448} height={280} />,
+              }
+            : undefined
+        }
         growsDown={growsDown}
-        onOpenChange={floating ? (open) => void resize(open) : undefined}
+        onOpenChange={
+          floating
+            ? (nowOpen, nowPointed) => {
+                setOpen(nowOpen);
+                setPointed(nowPointed);
+              }
+            : undefined
+        }
         className="h-screen"
       />
     </div>
@@ -104,6 +177,7 @@ function App() {
         width: RECORDER_SIZE.width,
         height: RECORDER_SIZE.height,
         preferInitialWindowPlacement: true,
+        disallowReturnToOpener: true,
       })
       .finally(() => {
         pinning = false;

@@ -1,19 +1,22 @@
 import { E2E } from '../shared/config';
 import { listen, offscreenRequestSchema, type ExtState } from '../shared/messages';
 import { bridgeStatus, connectBridge, onBridgeChange, pair, unpair } from './bridge';
-import { readSetup, writePrefs } from './prefs';
-import { startPreview, stopPreview } from './preview';
+import { readPrefs, readSetup, writePrefs } from './prefs';
+import { mirrorCamera, previewScreen, startPreview, stopPreview } from './preview';
 import {
   addMarker,
   getRecordingStatus,
+  onRecordingCamera,
   onRecordingChange,
   onRecordingLevel,
   pauseRecording,
   resumeRecording,
+  setCameraPosition,
   setSource,
   startRecording,
   stopRecording,
   discardRecording,
+  drawScreen,
   store,
 } from './recording';
 import {
@@ -38,6 +41,8 @@ function state(): ExtState {
     bridge: bridgeStatus(),
     hostedLinks: hostedCount(),
     sources: r.sources,
+    picture: r.picture,
+    cameraPosition: r.cameraPosition ?? readPrefs().cameraPosition,
   };
 }
 
@@ -49,6 +54,14 @@ function broadcast(): void {
 }
 
 onRecordingChange(broadcast);
+const sendFrame = (data: string) => {
+  chrome.runtime.sendMessage({ target: 'ui', type: 'frame', data }).catch(() => {});
+};
+const sendScreen = (data: string) => {
+  chrome.runtime.sendMessage({ target: 'ui', type: 'screen', data }).catch(() => {});
+};
+// So you can see yourself while you record.
+onRecordingCamera((track) => mirrorCamera(track, sendFrame));
 // For the sound indicator in the floating controls.
 onRecordingLevel((level) => {
   chrome.runtime.sendMessage({ target: 'ui', type: 'level', level }).catch(() => {});
@@ -63,12 +76,15 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
       await startRecording(msg);
       return state();
     case 'preview':
-      if (msg.on) {
-        await startPreview((data) => {
-          chrome.runtime.sendMessage({ target: 'ui', type: 'frame', data }).catch(() => {});
-        });
-      } else stopPreview();
+      if (msg.on) await startPreview(sendFrame);
+      else stopPreview();
       return true;
+    case 'screen.preview':
+      previewScreen(drawScreen, sendScreen);
+      return true;
+    case 'camera.position':
+      setCameraPosition(msg.position);
+      return state();
     case 'rec.source':
       await setSource(msg.source, msg.on);
       return state();
