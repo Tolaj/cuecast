@@ -4,7 +4,9 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CONTROLS_WINDOW, planResize, resizeFloating } from '../shared/float-size';
 import { call, frameSchema, levelSchema, screenSchema } from '../shared/messages';
+import { receiveCamera } from '../shared/camera-feed';
 import { drawFrame } from '../toolbar/CameraPreview';
+import { LiveCamera } from '../toolbar/LiveCamera';
 import { useExtState } from '../ui/hooks';
 import '../ui/styles.css';
 
@@ -70,14 +72,35 @@ function Controls({ onFirstClick, floating }: { onFirstClick?: () => void; float
   const [pointed, setPointed] = useState(false);
   // The separate window shows everything all the time; floating, the frame comes when pointed at.
   const showFrame = camera && (pointed || !floating);
+  const [stream, setStream] = useState<MediaStream | null>(null);
   useEffect(() => {
     if (!showFrame) return;
-    const ask = () => void call({ target: 'offscreen', type: 'screen.preview' }).catch(() => {});
+    const stop = receiveCamera(
+      {
+        offer: (id, offer) =>
+          call<string>({ target: 'offscreen', type: 'camera.feed', id, offer }).catch(() => null),
+        stop: (id) =>
+          void call({ target: 'offscreen', type: 'camera.feed.stop', id }).catch(() => {}),
+      },
+      setStream,
+    );
+    return () => {
+      stop();
+      setStream(null);
+    };
+  }, [showFrame]);
+  useEffect(() => {
+    if (!showFrame) return;
+    const ask = () => {
+      // Still pictures of you only where there is no live video.
+      if (!stream) void call({ target: 'offscreen', type: 'face.watch' }).catch(() => {});
+      void call({ target: 'offscreen', type: 'screen.preview' }).catch(() => {});
+    };
     const clock = floating ?? window;
     ask();
     const t = clock.setInterval(ask, PICTURES_AGAIN_MS);
     return () => clock.clearInterval(t);
-  }, [showFrame, floating]);
+  }, [showFrame, floating, stream]);
   const [growsDown, setGrowsDown] = useState(false);
   const down = useRef(false);
   /** The window has been resized for the camera, so it has to be put back without it. */
@@ -143,7 +166,11 @@ function Controls({ onFirstClick, floating }: { onFirstClick?: () => void; float
                 position,
                 size: position.size,
                 onMove: move,
-                picture: <canvas ref={face} width={480} height={480} />,
+                picture: stream ? (
+                  <LiveCamera stream={stream} className="-scale-x-100" onPlaying={() => {}} />
+                ) : (
+                  <canvas ref={face} width={480} height={480} />
+                ),
                 screen: <canvas ref={screen} width={448} height={280} />,
               }
             : undefined

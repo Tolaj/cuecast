@@ -198,10 +198,31 @@ button:focus-visible {
 .preview[data-dragging='true'] {
   cursor: grabbing;
 }
-.preview canvas {
+.preview canvas,
+.preview video {
   display: block;
   width: 100%;
   height: 100%;
+  pointer-events: none;
+}
+/* The live video lies over the still pictures, mirrored the way people see themselves. */
+.preview video {
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+  transform: scaleX(-1);
+  opacity: 0;
+}
+.preview[data-video='true'] video {
+  opacity: 1;
+}
+/* The white ring the recording draws, which the still pictures already have. */
+.preview[data-video='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 var(--ring) #fff;
   pointer-events: none;
 }
 .preview span {

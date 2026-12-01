@@ -1,5 +1,6 @@
 import { useCircleDrag, type CirclePosition, type CircleTravel } from '@cuecast/ui';
-import type { Ref } from 'react';
+import type { CSSProperties, Ref } from 'react';
+import { LiveCamera } from './LiveCamera';
 
 /** Draws one picture from the extension. Bytes, not a data URL: a page's policy may block those. */
 export async function drawFrame(
@@ -29,7 +30,14 @@ export function CameraPreview({
   position,
   travel,
   onMove,
+  stream,
+  flowing,
+  onPlaying,
 }: {
+  /** The live camera, once connected, and whether it is showing. */
+  stream: MediaStream | null;
+  flowing: boolean;
+  onPlaying: () => void;
   ref: Ref<HTMLCanvasElement>;
   picture: 'starting' | 'live' | 'failed';
   /** The circle's square, in the page's pixels. */
@@ -47,10 +55,20 @@ export function CameraPreview({
       title="Drag to move your camera"
       data-picture={picture}
       data-dragging={dragging}
-      style={{ left: box.left, top: box.top, width: box.size, height: box.size }}
+      data-video={flowing}
+      style={
+        {
+          left: box.left,
+          top: box.top,
+          width: box.size,
+          height: box.size,
+          '--ring': `${Math.max(2, box.size * 0.025)}px`,
+        } as CSSProperties
+      }
       {...handlers}
     >
       <canvas ref={ref} width={320} height={320} />
+      {stream && <LiveCamera stream={stream} onPlaying={onPlaying} />}
       {picture !== 'live' && (
         <span>{picture === 'failed' ? 'Camera unavailable' : 'Starting camera…'}</span>
       )}

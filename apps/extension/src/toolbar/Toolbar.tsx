@@ -26,12 +26,14 @@ import {
 } from '@cuecast/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { receiveCamera } from '../shared/camera-feed';
 import { E2E, TOOLBAR_PORT } from '../shared/config';
 import { planResize } from '../shared/float-size';
 // Types only: the schemas would add the validation library to every page.
 import type { ExtState, RecPrefs, Setup, ToolbarEvent, ToolbarRequest } from '../shared/messages';
 import { dress, pipApi } from './float';
 import { CameraPreview, drawFrame } from './CameraPreview';
+import { LiveCamera } from './LiveCamera';
 import { Menu, type MenuGroup } from './Menu';
 
 const KEEP_AWAKE_MS = 20_000;
@@ -45,8 +47,10 @@ const STILL_WATCHING_MS = 10_000;
 const SETTLES_MS = 600;
 /** How often to check where the browser window is, which moves without saying so. */
 const LOOK_AGAIN_MS = 500;
-/** How often to ask again for pictures of the screen while they are shown. */
+/** How often to ask again for pictures of you and of the screen while they are shown. */
 const PICTURES_AGAIN_MS = 2_000;
+/** How long the live video has to start before still pictures are asked for instead. */
+const VIDEO_WAIT_MS = 1_500;
 /** A narrow page: before recording, the circle stays above the toolbar. */
 const NARROW_PX = 1000;
 const TOOLBAR_ROOM_PX = 72;
@@ -66,6 +70,10 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   const down = useRef(false);
   const preview = useRef<HTMLCanvasElement>(null);
   const face = useRef<HTMLCanvasElement>(null);
+  /** The camera as live video, and whether it is showing yet. */
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [flowing, setFlowing] = useState(false);
+  const answers = useRef(new Map<string, (sdp: string | null) => void>());
   /** The recorded screen, behind your face in the floating controls. */
   const screen = useRef<HTMLCanvasElement>(null);
   /** Where the camera is, on the page, in the floating controls and in the recording. */
@@ -123,6 +131,9 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
     if (e.type === 'frame') {
       const canvases = [preview.current, face.current];
       if (canvases.some(Boolean)) void drawFrame(canvases, e.data).then(() => setPicture('live'));
+    } else if (e.type === 'feed-answer') {
+      answers.current.get(e.id)?.(e.answer);
+      answers.current.delete(e.id);
     } else if (e.type === 'focus') {
       setFocused(e.value);
     } else if (e.type === 'screen') {
@@ -390,20 +401,68 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
     post({ type: 'resize', ...plan });
   }, [pip, open, showFrame, post]);
 
-  // Pictures of the screen come only while the frame shows them.
+  // Pictures come only while they are looked at: of you, on a page in sight or in the floating
+  // window's frame; of the screen, in the frame.
+  const watching = showBubble && (!hidden || showFrame);
+  // You, live: connected only while shown, so nothing is sent to nobody.
   useEffect(() => {
-    if (!showFrame) return;
-    const ask = () => post({ type: 'screen' });
+    if (!watching) return;
+    const stop = receiveCamera(
+      {
+        offer: (id, offer) =>
+          new Promise((resolve) => {
+            answers.current.set(id, resolve);
+            post({ type: 'feed', id, offer });
+          }),
+        stop: (id) => {
+          answers.current.delete(id);
+          // Not if the toolbar is closing: that would reconnect it.
+          if (port.current) post({ type: 'feed-stop', id });
+        },
+      },
+      (next) => {
+        setStream(next);
+        if (!next) setFlowing(false);
+      },
+    );
+    return () => {
+      stop();
+      setStream(null);
+      setFlowing(false);
+    };
+  }, [watching, post]);
+  const playing = useCallback(() => {
+    setFlowing(true);
+    setPicture('live');
+  }, []);
+  // Still pictures where the video doesn't connect, and of the screen while it is looked at.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    setWaited(false);
+    if (!watching || flowing) return;
+    const t = setTimeout(() => setWaited(true), VIDEO_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [watching, flowing]);
+  const stills = watching && !flowing && waited;
+  useEffect(() => {
+    if (!stills && !showFrame) return;
+    const ask = () => {
+      if (stills) post({ type: 'face' });
+      if (showFrame) post({ type: 'screen' });
+    };
     ask();
     // The floating window's clock where it shows them: the page behind it may be hidden.
-    const clock = pip ?? window;
+    const clock = showFrame && pip ? pip : window;
     const t = clock.setInterval(ask, PICTURES_AGAIN_MS);
     return () => clock.clearInterval(t);
-  }, [showFrame, pip, post]);
+  }, [stills, showFrame, pip, post]);
 
   const bubble = showBubble && (
     <CameraPreview
       ref={preview}
+      stream={stream}
+      flowing={flowing}
+      onPlaying={playing}
       picture={picture}
       box={box}
       position={position}
@@ -516,7 +575,23 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
                     position,
                     size: position.size,
                     onMove: move,
-                    picture: <canvas ref={face} width={480} height={480} />,
+                    // The still pictures stay underneath until the live video plays.
+                    picture: (
+                      <div className="relative">
+                        <canvas ref={face} width={480} height={480} className="h-full w-full" />
+                        {stream && (
+                          <LiveCamera
+                            stream={stream}
+                            onPlaying={playing}
+                            className={
+                              flowing
+                                ? 'absolute inset-0 h-full w-full -scale-x-100 object-cover'
+                                : 'absolute inset-0 h-full w-full opacity-0'
+                            }
+                          />
+                        )}
+                      </div>
+                    ),
                     screen: <canvas ref={screen} width={448} height={280} />,
                   }
                 : undefined

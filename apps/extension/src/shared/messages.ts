@@ -106,6 +106,15 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rec.source'), source: sourceSchema, on: z.boolean() }),
   /** The camera's circle was dragged: the recording and the saved choice follow. */
   z.object({ type: z.literal('camera.position'), position: positionSchema }),
+  /** A viewer's offer to receive the camera live; the reply is the answer to it. */
+  z.object({
+    type: z.literal('camera.feed'),
+    id: z.string().min(1).max(40),
+    offer: z.string().max(30_000),
+  }),
+  z.object({ type: z.literal('camera.feed.stop'), id: z.string().min(1).max(40) }),
+  /** Someone shows the camera being recorded: send its pictures for a few seconds from now. */
+  z.object({ type: z.literal('face.watch') }),
   /** Small pictures of the screen being recorded, for a few seconds from now. */
   z.object({ type: z.literal('screen.preview') }),
   /** Camera pictures for the toolbar's preview. */
@@ -214,6 +223,15 @@ export const toolbarRequestSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('source'), source: sourceSchema, on: z.boolean() }),
   z.object({ type: z.literal('camera-position'), position: positionSchema }),
+  /** The toolbar wants the camera live, or has stopped showing it. */
+  z.object({
+    type: z.literal('feed'),
+    id: z.string().min(1).max(40),
+    offer: z.string().max(30_000),
+  }),
+  z.object({ type: z.literal('feed-stop'), id: z.string().min(1).max(40) }),
+  /** The toolbar shows your face without a live video: send still pictures for a while. */
+  z.object({ type: z.literal('face') }),
   /** The floating controls show the recorded screen: keep its pictures coming. */
   z.object({ type: z.literal('screen') }),
   /** The toolbar shows, or stops showing, the camera preview. */
@@ -239,6 +257,8 @@ export type ToolbarEvent =
   /** The camera couldn't be opened for the preview. */
   | { type: 'preview-failed' }
   | { type: 'state'; state: ExtState }
+  /** The answer to a `feed` offer, or null if the camera can't be sent. */
+  | { type: 'feed-answer'; id: string; answer: string | null }
   /** Whether the toolbar's own browser window has the keyboard, while recording. */
   | { type: 'focus'; value: boolean }
   /** One small picture of the screen being recorded, a base64 JPEG. */

@@ -1,8 +1,16 @@
 import { E2E } from '../shared/config';
 import { listen, offscreenRequestSchema, type ExtState } from '../shared/messages';
 import { bridgeStatus, connectBridge, onBridgeChange, pair, unpair } from './bridge';
+import { answerFeed, closeFeed, setFeedTrack } from './feed';
 import { readPrefs, readSetup, writePrefs } from './prefs';
-import { mirrorCamera, previewScreen, startPreview, stopPreview } from './preview';
+import {
+  mirrorCamera,
+  onPreviewCamera,
+  previewScreen,
+  startPreview,
+  stopPreview,
+  watchCamera,
+} from './preview';
 import {
   addMarker,
   getRecordingStatus,
@@ -60,8 +68,18 @@ const sendFrame = (data: string) => {
 const sendScreen = (data: string) => {
   chrome.runtime.sendMessage({ target: 'ui', type: 'screen', data }).catch(() => {});
 };
-// So you can see yourself while you record.
-onRecordingCamera((track) => mirrorCamera(track, sendFrame));
+// So you can see yourself: the camera being recorded, or else the preview's.
+let recorded: MediaStreamTrack | null = null;
+let previewed: MediaStreamTrack | null = null;
+onRecordingCamera((track) => {
+  recorded = track;
+  setFeedTrack(recorded ?? previewed);
+  mirrorCamera(track, sendFrame);
+});
+onPreviewCamera((track) => {
+  previewed = track;
+  setFeedTrack(recorded ?? previewed);
+});
 // For the sound indicator in the floating controls.
 onRecordingLevel((level) => {
   chrome.runtime.sendMessage({ target: 'ui', type: 'level', level }).catch(() => {});
@@ -78,6 +96,14 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
     case 'preview':
       if (msg.on) await startPreview(sendFrame);
       else stopPreview();
+      return true;
+    case 'camera.feed':
+      return answerFeed(msg.id, msg.offer);
+    case 'camera.feed.stop':
+      closeFeed(msg.id);
+      return true;
+    case 'face.watch':
+      watchCamera();
       return true;
     case 'screen.preview':
       previewScreen(drawScreen, sendScreen);

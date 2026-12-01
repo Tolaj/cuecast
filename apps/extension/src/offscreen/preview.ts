@@ -2,8 +2,8 @@ import { drawFace, videoFrames } from '@cuecast/core';
 
 /**
  * Your own camera, on the page and in the floating controls: before recording from a camera
- * opened for it, and during one from the camera being recorded. The page the toolbar sits in
- * can't use the extension's camera permission, so small pictures are sent to it.
+ * opened for it, and during one from the camera being recorded. It goes to them as live video
+ * (feed.ts). Where that doesn't connect, small still pictures are sent instead.
  */
 /** Enough for the large circle in the floating window. */
 const SIZE = 480;
@@ -13,6 +13,12 @@ const EVERY_US = 62_000;
 const GIVE_UP_MS = 25_000;
 
 let wanted = false;
+let onPreviewTrack: (track: MediaStreamTrack | null) => void = () => {};
+
+/** Told the preview's camera when it opens, and null when it closes. */
+export function onPreviewCamera(fn: (track: MediaStreamTrack | null) => void): void {
+  onPreviewTrack = fn;
+}
 let live: { stream: MediaStream; reader: ReadableStreamDefaultReader<VideoFrame> } | null = null;
 let opening: Promise<void> | null = null;
 let giveUp: ReturnType<typeof setTimeout> | null = null;
@@ -21,7 +27,18 @@ let giveUp: ReturnType<typeof setTimeout> | null = null;
 let mirrored: { source: MediaStreamTrack; reader: ReadableStreamDefaultReader<VideoFrame> } | null =
   null;
 
-/** Sends pictures of the camera being recorded, or with null stops. */
+/** Until when somebody is looking at the camera being recorded. */
+let faceUntil = 0;
+
+/** Someone shows your face for a few seconds from now: keep its pictures coming. */
+export function watchCamera(): void {
+  faceUntil = Date.now() + WATCHED_FOR_MS;
+}
+
+/**
+ * Sends pictures of the camera being recorded while somebody looks at them, or with null stops.
+ * Making them takes processing, so none are made for nobody.
+ */
 export function mirrorCamera(
   track: MediaStreamTrack | null,
   send: (jpegBase64: string) => void,
@@ -34,7 +51,12 @@ export function mirrorCamera(
   const copy = track.clone();
   const reader = videoFrames(copy);
   mirrored = { source: track, reader };
-  void pump(reader, send, () => mirrored?.reader === reader)
+  void pump(
+    reader,
+    send,
+    () => mirrored?.reader === reader,
+    () => Date.now() < faceUntil,
+  )
     .catch(() => {})
     .finally(() => copy.stop());
 }
@@ -92,6 +114,7 @@ export function stopPreview(): void {
   const old = live;
   live = null;
   if (!old) return;
+  onPreviewTrack(null);
   void old.reader.cancel().catch(() => {});
   for (const t of old.stream.getTracks()) t.stop();
 }
@@ -120,13 +143,20 @@ async function open(send: (jpegBase64: string) => void): Promise<void> {
   }
   const reader = videoFrames(track);
   live = { stream, reader };
-  void pump(reader, send, () => live?.reader === reader).catch(() => {});
+  onPreviewTrack(track);
+  void pump(
+    reader,
+    send,
+    () => live?.reader === reader,
+    () => Date.now() < faceUntil,
+  ).catch(() => {});
 }
 
 async function pump(
   reader: ReadableStreamDefaultReader<VideoFrame>,
   send: (jpegBase64: string) => void,
   wantedStill: () => boolean,
+  watched: () => boolean = () => true,
 ): Promise<void> {
   const canvas = new OffscreenCanvas(SIZE, SIZE);
   const g = canvas.getContext('2d')!;
@@ -134,7 +164,7 @@ async function pump(
   for (;;) {
     const { value, done } = await reader.read();
     if (done) return;
-    if (value.timestamp - last < EVERY_US) {
+    if (!watched() || value.timestamp - last < EVERY_US) {
       value.close();
       continue;
     }

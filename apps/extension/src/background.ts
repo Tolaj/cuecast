@@ -596,6 +596,22 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
       sessions.add(port);
       setFloating(port, msg.value);
       return;
+    case 'feed': {
+      const answer = await toOffscreen<string>({
+        target: 'offscreen',
+        type: 'camera.feed',
+        id: msg.id,
+        offer: msg.offer,
+      }).catch(() => null);
+      tell(port, { type: 'feed-answer', id: msg.id, answer });
+      return;
+    }
+    case 'feed-stop':
+      await toOffscreen({ target: 'offscreen', type: 'camera.feed.stop', id: msg.id });
+      return;
+    case 'face':
+      await toOffscreen({ target: 'offscreen', type: 'face.watch' });
+      return;
     case 'screen':
       await toOffscreen({ target: 'offscreen', type: 'screen.preview' });
       return;
