@@ -2,11 +2,9 @@
 
 import { formatDuration, isCameraSupported } from '@cuecast/core';
 import {
-  AgentIcon,
   ArrowLeftIcon,
   ChevronDownIcon,
   LibraryIcon,
-  LinkIcon,
   Logo,
   SearchIcon,
   SettingsIcon,
@@ -15,7 +13,7 @@ import {
   cx,
 } from '@cuecast/ui';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useBridge } from '@/lib/bridge-client';
 import { useRecordingPrefs } from '@/lib/recording-prefs';
@@ -113,18 +111,17 @@ const itemBase =
 
 function Nav() {
   const pathname = usePathname();
-  const show = useSearchParams().get('show');
   const bridge = useBridge();
-  const [hash, setHash] = useState('');
-  useEffect(() => {
-    const read = () => setHash(window.location.hash);
-    read();
-    window.addEventListener('hashchange', read);
-    return () => window.removeEventListener('hashchange', read);
-  }, [pathname]);
-
-  const inLibrary = pathname === '/library' || pathname.startsWith('/library/');
-  const groups = [
+  const groups: {
+    label: string;
+    items: {
+      href: string;
+      label: string;
+      icon: ReactNode;
+      on: boolean;
+      status?: ReturnType<typeof useBridge>['status'];
+    }[];
+  }[] = [
     {
       label: 'Menu',
       items: [
@@ -132,13 +129,7 @@ function Nav() {
           href: '/library',
           label: 'Library',
           icon: <LibraryIcon width={20} height={20} />,
-          on: inLibrary && show !== 'shared',
-        },
-        {
-          href: '/library?show=shared',
-          label: 'Shared links',
-          icon: <LinkIcon width={20} height={20} />,
-          on: pathname === '/library' && show === 'shared',
+          on: pathname === '/library' || pathname.startsWith('/library/'),
         },
       ],
     },
@@ -146,17 +137,12 @@ function Nav() {
       label: 'Account',
       items: [
         {
-          href: '/settings#agents',
-          label: 'AI agent',
-          icon: <AgentIcon width={20} height={20} />,
-          on: pathname === '/settings' && (hash === '' || hash === '#agents'),
-          dot: bridge.status === 'connected',
-        },
-        {
-          href: '/settings#account',
+          href: '/settings',
           label: 'Settings',
           icon: <SettingsIcon width={20} height={20} />,
-          on: pathname === '/settings' && hash !== '' && hash !== '#agents',
+          on: pathname === '/settings',
+          // Your AI agent lives in settings: its connection shows here.
+          status: bridge.status,
         },
       ],
     },
@@ -174,8 +160,8 @@ function Nav() {
               key={i.href}
               href={i.href}
               aria-current={i.on ? 'page' : undefined}
-              data-testid={i.label === 'AI agent' ? 'bridge-chip' : undefined}
-              data-status={i.label === 'AI agent' ? bridge.status : undefined}
+              data-testid={i.status ? 'bridge-chip' : undefined}
+              data-status={i.status}
               className={cx(
                 itemBase,
                 i.on ? 'font-semibold text-ink' : 'text-muted hover:text-ink',
@@ -189,11 +175,11 @@ function Nav() {
               )}
               {i.icon}
               {i.label}
-              {i.dot && (
+              {i.status === 'connected' && (
                 <span
                   className="ml-auto h-2 w-2 rounded-full bg-ok"
                   role="img"
-                  aria-label="Connected"
+                  aria-label="AI agent connected"
                 />
               )}
             </Link>
