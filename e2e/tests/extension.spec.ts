@@ -318,6 +318,8 @@ test.describe('Chrome extension', () => {
           return win ? { height: win.height!, bottom: win.top! + win.height! } : null;
         });
       await expect.poll(async () => (await bounds())?.height).toBeGreaterThan(0);
+      // The tab's sound is being recorded, so nothing is warned about.
+      await expect(pip.getByRole('status')).toBeEmpty();
       const closed = (await bounds())!;
       const controls = pip.getByRole('region', { name: 'Recording controls' });
       await controls.hover();
@@ -395,7 +397,7 @@ test.describe('Chrome extension', () => {
       ctx.on('page', (p) => windows.push(p.url()));
       const floating = ctx.waitForEvent('page');
       await bar.getByRole('button', { name: 'Record' }).click();
-      await floating;
+      const pip = await floating;
       await expect
         .poll(async () => {
           const s = await send<{ recording: string; sources: { camera: boolean | null } }>(ext, {
@@ -406,6 +408,63 @@ test.describe('Chrome extension', () => {
         })
         .toEqual(['recording', null]);
       expect(windows.filter((url) => url.includes('permission.html'))).toEqual([]);
+
+      // A switch that can't do anything says why, instead of looking broken.
+      const controls = pip.getByRole('region', { name: 'Recording controls' });
+      const why = controls.getByRole('status');
+      await controls.hover();
+      // The camera wasn't on at the start.
+      await pip.getByRole('button', { name: 'Camera', exact: true }).click({ force: true });
+      await expect(why).toContainText('camera was off at the start');
+      await why.click();
+      await expect(why).toBeEmpty();
+      // The microphone was never allowed.
+      const mic = pip.getByRole('button', { name: 'Microphone', exact: true });
+      await controls.hover();
+      await mic.click();
+      await expect(why).toContainText('hasn’t allowed the microphone');
+      await expect(mic).toHaveAttribute('aria-pressed', 'false');
+      expect(windows.filter((url) => url.includes('permission.html'))).toEqual([]);
+      await send(ext, { target: 'offscreen', type: 'rec.discard' });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('sound left out at the start can be added from the floating controls', async () => {
+    const ctx = await launchWithExtension();
+    try {
+      const ext = await extensionPage(ctx);
+      await send(ext, { target: 'offscreen', type: 'prefs', set: { systemAudio: false } });
+      const target = await ctx.newPage();
+      await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+      const page = await ctx.newPage();
+      await page.goto(`${test.info().project.use.baseURL}/terms`);
+      const tabId = await ext.evaluate(
+        async () => (await chrome.tabs.query({ url: 'http://localhost/*' }))[0]!.id!,
+      );
+      await send(ext, { target: 'background', type: 'e2e.toolbar', tabId });
+      const floating = ctx.waitForEvent('page');
+      await page
+        .getByRole('toolbar', { name: 'Cuecast' })
+        .getByRole('button', { name: 'Record' })
+        .click();
+      const pip = await floating;
+      const sources = async () =>
+        (
+          await send<{ recording: string; sources: { system: boolean | null } }>(ext, {
+            target: 'offscreen',
+            type: 'state',
+          })
+        ).sources.system;
+      const controls = pip.getByRole('region', { name: 'Recording controls' });
+      const sound = pip.getByRole('button', { name: 'Tab and system sound' });
+      await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
+      expect(await sources()).toBeNull();
+      await controls.hover();
+      await sound.click();
+      await expect.poll(sources).toBe(true);
+      await expect(sound).toHaveAttribute('aria-pressed', 'true');
       await send(ext, { target: 'offscreen', type: 'rec.discard' });
     } finally {
       await ctx.close();

@@ -198,3 +198,49 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
   expect(picture.circle).toBeLessThan(215);
   await ctx.close();
 });
+
+test('sound left out at the start can be added from the floating controls', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const target = await ctx.newPage();
+  await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+  const app = await ctx.newPage();
+  // Notes what each share box is asked to show, and passes the recording off as an entire screen.
+  await app.addInitScript(() => {
+    const asked: unknown[] = [];
+    Object.assign(window, { asked });
+    const real = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getDisplayMedia = async (options) => {
+      asked.push((options?.video as MediaTrackConstraints | undefined)?.displaySurface ?? null);
+      const stream = await real(options);
+      const video = stream.getVideoTracks()[0]!;
+      const settings = video.getSettings.bind(video);
+      video.getSettings = () => ({ ...settings(), displaySurface: 'monitor' });
+      return stream;
+    };
+  });
+  await app.goto('/library');
+  await app.getByRole('radio', { name: 'Screen' }).click();
+  await app.getByRole('switch', { name: 'Tab and system audio' }).click();
+  const opened = ctx.waitForEvent('page');
+  await app.getByRole('button', { name: 'Start recording' }).click();
+  const pip = await opened;
+  const sound = pip.getByRole('button', { name: 'Tab and system sound' });
+  await expect(sound).toBeEnabled();
+  await expect(sound).toHaveAttribute('aria-pressed', 'false');
+  const loudest = () =>
+    pip
+      .locator('[data-wave] > span')
+      .evaluateAll((bars) => Math.max(...bars.map((b) => b.getBoundingClientRect().height)));
+  // The share box opens again, and what it gives is heard.
+  await sound.click();
+  await expect(sound).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(loudest).toBeGreaterThan(4);
+  // It opened on the entire screen, like the recording, not on Chrome's tab list.
+  expect(await app.evaluate(() => (window as unknown as { asked: unknown[] }).asked)).toEqual([
+    'monitor',
+    'monitor',
+  ]);
+  await pip.getByRole('button', { name: 'Stop and save' }).click();
+  await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
+  await ctx.close();
+});
