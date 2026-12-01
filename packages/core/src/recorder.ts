@@ -1,14 +1,30 @@
 import type { Marker } from '@cuecast/protocol';
+import { CameraComposite, isCameraSupported } from './camera';
 import { baseMime, pickMime } from './mime';
+import { DEFAULT_QUALITY, videoBitrate, videoConstraints, type VideoQuality } from './quality';
 
 export type CaptureSource = 'tab' | 'window' | 'screen';
 export type RecorderState = 'idle' | 'recording' | 'paused' | 'stopping';
+export type SourceName = 'mic' | 'system' | 'camera';
+
+/**
+ * What can be switched during a recording: true is on, false is off, and null means this
+ * recording can't have it (no sound was shared, or it started without the camera).
+ */
+export type Sources = Record<SourceName, boolean | null>;
+
+export const NO_SOURCES: Sources = { mic: null, system: null, camera: null };
 
 export interface StartOptions {
   /** A hint for the browser picker. The user can still choose a different surface. */
   source?: CaptureSource;
   systemAudio?: boolean;
   mic?: boolean;
+  /** Which microphone. The browser's default when not given or no longer there. */
+  micDeviceId?: string;
+  /** Draw the camera in a corner of the recording. Chrome and Edge only. */
+  camera?: boolean;
+  quality?: VideoQuality;
   videoBitsPerSecond?: number;
   /**
    * A stream the caller already captured (the extension's tabCapture). Skips the picker.
@@ -30,6 +46,12 @@ export interface RecordingResult {
   micBlocked: boolean;
 }
 
+/** One sound feeding the recording, which can be silenced without stopping it. */
+interface AudioInput {
+  on: boolean;
+  set(on: boolean): void;
+}
+
 export interface RecorderEvents {
   onStateChange?: (state: RecorderState) => void;
   /** Fires with each timeslice of encoded data. Used for crash-safe chunk persistence. */
@@ -37,6 +59,8 @@ export interface RecorderEvents {
   /** Fires when recording ends for any reason, including the browser's "Stop sharing" bar. */
   onStop?: (result: RecordingResult) => void;
   onError?: (error: Error) => void;
+  /** The microphone, shared sound or camera was switched. */
+  onSourcesChange?: (sources: Sources) => void;
 }
 
 /**
@@ -51,6 +75,23 @@ export function soundLevel(samples: Float32Array): number {
   return Math.min(1, Math.max(0, (20 * Math.log10(rms) + 60) / 50));
 }
 
+const openCamera = () =>
+  navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+  });
+
+/** A sound recorded straight from its source: silenced by disabling its track. */
+function rawInput(stream: MediaStream): AudioInput {
+  const input: AudioInput = {
+    on: true,
+    set(on) {
+      input.on = on;
+      for (const t of stream.getAudioTracks()) t.enabled = on;
+    },
+  };
+  return input;
+}
+
 const DISPLAY_SURFACE: Record<CaptureSource, string> = {
   tab: 'browser',
   window: 'window',
@@ -63,6 +104,15 @@ export class ScreenRecorder {
   private streams: MediaStream[] = [];
   private audioCtx: AudioContext | null = null;
   private meter: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> } | null = null;
+  /** Where every sound is mixed into the recorded track. Null if audio can't be processed. */
+  private mix: GainNode | null = null;
+  private inputs: { mic: AudioInput | null; system: AudioInput | null } = {
+    mic: null,
+    system: null,
+  };
+  private composite: CameraComposite | null = null;
+  private micDeviceId: string | undefined;
+  private cameraBlocked = false;
   private chunks: Blob[] = [];
   private markers: Marker[] = [];
   private elapsedBeforePause = 0;
@@ -100,6 +150,22 @@ export class ScreenRecorder {
     return this.micBlocked;
   }
 
+  /** True when the current recording asked for the camera and couldn't use it. */
+  get cameraWasBlocked(): boolean {
+    return this.cameraBlocked;
+  }
+
+  get sources(): Sources {
+    if (this._state === 'idle') return NO_SOURCES;
+    const { mic, system } = this.inputs;
+    return {
+      // With a mixer, the microphone can join a recording that started without it.
+      mic: mic ? mic.on : this.mix ? false : null,
+      system: system ? system.on : null,
+      camera: this.composite ? this.composite.cameraOn : null,
+    };
+  }
+
   /** The container and codecs MediaRecorder actually chose. Empty until recording starts. */
   get mimeType(): string {
     return this.recorder?.mimeType ?? '';
@@ -118,6 +184,11 @@ export class ScreenRecorder {
     return this.streams[0]?.getVideoTracks()[0] ?? null;
   }
 
+  /** The picture as it is being recorded, camera included. Null when not recording. */
+  get previewTrack(): MediaStreamTrack | null {
+    return this.composite?.track ?? this.videoTrack;
+  }
+
   /**
    * Prompts for a surface and starts recording.
    * Rejects with a DOMException named NotAllowedError / AbortError when the user cancels the picker.
@@ -125,11 +196,12 @@ export class ScreenRecorder {
   async start(opts: StartOptions = {}): Promise<void> {
     if (this._state !== 'idle') throw new Error('Already recording');
 
+    const quality = opts.quality ?? DEFAULT_QUALITY;
     const display =
       opts.stream ??
       (await navigator.mediaDevices.getDisplayMedia({
         video: {
-          frameRate: { ideal: 30 },
+          ...videoConstraints(quality),
           ...(opts.source ? { displaySurface: DISPLAY_SURFACE[opts.source] } : {}),
         },
         audio: !!opts.systemAudio,
@@ -141,30 +213,51 @@ export class ScreenRecorder {
         } as object),
       }));
     this.streams.push(display);
+    // A stream captured elsewhere hasn't had the quality applied yet.
+    if (opts.stream) {
+      await display
+        .getVideoTracks()[0]
+        ?.applyConstraints(videoConstraints(quality))
+        .catch(() => {});
+    }
 
     let mic: MediaStream | null = null;
     this.micBlocked = false;
+    this.micDeviceId = opts.micDeviceId;
     if (opts.mic) {
       try {
-        mic = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true },
-        });
-        this.streams.push(mic);
+        mic = await this.openMic();
       } catch {
         this.micBlocked = true;
       }
     }
 
+    const video = display.getVideoTracks()[0];
+    this.cameraBlocked = false;
+    this.composite = null;
+    if (opts.camera && video) {
+      try {
+        if (!isCameraSupported()) throw new Error('No camera support');
+        const camera = await openCamera();
+        this.composite = new CameraComposite(video, quality.frameRate);
+        this.composite.setCamera(camera);
+      } catch {
+        this.cameraBlocked = true;
+      }
+    }
+
     const tracks: MediaStreamTrack[] = [
-      ...display.getVideoTracks(),
-      ...this.mixAudio(display, mic, !!opts.monitorAudio),
+      ...(this.composite ? [this.composite.track] : display.getVideoTracks()),
+      ...(await this.mixAudio(display, mic, !!opts.monitorAudio)),
     ];
     const mimeType = pickMime((t) => MediaRecorder.isTypeSupported(t));
     // A keyframe every second: MP4 fragments (and so the 1 s chunks saved for crash recovery,
     // progressive playback and seeking) only flush at keyframes, which static screens rarely make.
     // Non-standard Chrome option; other browsers ignore it.
     const options = {
-      ...(mimeType ? { mimeType, videoBitsPerSecond: opts.videoBitsPerSecond ?? 5_000_000 } : {}),
+      ...(mimeType
+        ? { mimeType, videoBitsPerSecond: opts.videoBitsPerSecond ?? videoBitrate(quality) }
+        : {}),
       videoKeyFrameIntervalDuration: 1000,
     } as MediaRecorderOptions;
     const recorder = new MediaRecorder(new MediaStream(tracks), options);
@@ -207,6 +300,27 @@ export class ScreenRecorder {
     this.setState('recording');
   }
 
+  /** Switches the microphone, the shared sound or the camera while recording. */
+  async setSource(source: SourceName, on: boolean): Promise<void> {
+    if (this._state !== 'recording' && this._state !== 'paused') return;
+    if (source === 'camera') {
+      const composite = this.composite;
+      if (!composite || composite.cameraOn === on) return;
+      const camera = on ? await openCamera() : null;
+      // The recording may have ended while Chrome was opening the camera.
+      if (this.composite !== composite) for (const t of camera?.getTracks() ?? []) t.stop();
+      else composite.setCamera(camera);
+    } else if (this.inputs[source]) {
+      this.inputs[source].set(on);
+    } else if (source === 'mic' && on && this.mix) {
+      const mix = this.mix;
+      const stream = await this.openMic();
+      if (this.mix !== mix) for (const t of stream.getTracks()) t.stop();
+      else this.inputs.mic = this.connect(stream, mix);
+    }
+    this.events.onSourcesChange?.(this.sources);
+  }
+
   addMarker(label: string): Marker {
     if (this._state !== 'recording' && this._state !== 'paused') throw new Error('Not recording');
     const marker = {
@@ -229,44 +343,73 @@ export class ScreenRecorder {
     return this.stopPromise;
   }
 
-  private mixAudio(
+  private async openMic(): Promise<MediaStream> {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        // `ideal`: an unplugged microphone falls back to the default one.
+        ...(this.micDeviceId ? { deviceId: { ideal: this.micDeviceId } } : {}),
+      },
+    });
+    this.streams.push(stream);
+    return stream;
+  }
+
+  /**
+   * MediaRecorder records one audio track, so shared sound and microphone are mixed into it. The
+   * mixer is there even for silence, so the microphone can be switched on later.
+   */
+  private async mixAudio(
     display: MediaStream,
     mic: MediaStream | null,
     monitor: boolean,
-  ): MediaStreamTrack[] {
-    const sources = [display, mic].filter(
-      (s): s is MediaStream => !!s && s.getAudioTracks().length > 0,
-    );
-    if (sources.length === 0) return [];
-    if (sources.length === 1 && !monitor) {
-      this.listenTo(sources);
-      return sources[0]!.getAudioTracks();
+  ): Promise<MediaStreamTrack[]> {
+    const shared = display.getAudioTracks().length > 0 ? display : null;
+    const sources = [shared, mic].filter((s): s is MediaStream => !!s);
+    let ctx: AudioContext | null = null;
+    try {
+      ctx = new AudioContext();
+      // A page nobody has clicked (an agent started this) may not be allowed to process audio.
+      await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 500))]);
+    } catch {
+      // No audio processing at all.
     }
-    // MediaRecorder records only one audio track, so tab/system audio and mic are mixed into one.
-    const ctx = new AudioContext();
     this.audioCtx = ctx;
-    const dest = ctx.createMediaStreamDestination();
-    for (const s of sources) ctx.createMediaStreamSource(s).connect(dest);
-    this.listenTo(sources);
-    // Chrome mutes a tab while tabCapture records it; play its audio back so the user still hears it.
-    if (monitor && display.getAudioTracks().length) {
-      ctx.createMediaStreamSource(display).connect(ctx.destination);
+    // Without it, a single sound is still recorded as it is.
+    if (!ctx || (ctx.state !== 'running' && sources.length < 2 && !monitor)) {
+      const only = sources[0];
+      if (!only) return [];
+      this.inputs[only === shared ? 'system' : 'mic'] = rawInput(only);
+      return only.getAudioTracks();
     }
-    return dest.stream.getAudioTracks();
+    const mix = ctx.createGain();
+    const out = ctx.createMediaStreamDestination();
+    mix.connect(out);
+    this.mix = mix;
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    mix.connect(analyser);
+    this.meter = { analyser, samples: new Float32Array(analyser.fftSize) };
+    if (shared) this.inputs.system = this.connect(shared, mix);
+    if (mic) this.inputs.mic = this.connect(mic, mix);
+    // Chrome mutes a tab while tabCapture records it; play its audio back so the user still hears it.
+    if (monitor && shared) ctx.createMediaStreamSource(shared).connect(ctx.destination);
+    return out.stream.getAudioTracks();
   }
 
-  /** Feeds the level meter. It only listens: the recording doesn't depend on it. */
-  private listenTo(sources: MediaStream[]): void {
-    try {
-      const ctx = (this.audioCtx ??= new AudioContext());
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024;
-      for (const s of sources) ctx.createMediaStreamSource(s).connect(analyser);
-      void ctx.resume().catch(() => {});
-      this.meter = { analyser, samples: new Float32Array(analyser.fftSize) };
-    } catch {
-      this.meter = null;
-    }
+  private connect(stream: MediaStream, mix: GainNode): AudioInput {
+    const ctx = mix.context as AudioContext;
+    const gain = ctx.createGain();
+    ctx.createMediaStreamSource(stream).connect(gain).connect(mix);
+    const input: AudioInput = {
+      on: true,
+      set(on) {
+        input.on = on;
+        gain.gain.value = on ? 1 : 0;
+      },
+    };
+    return input;
   }
 
   private finish(requestedMime: string): void {
@@ -281,8 +424,12 @@ export class ScreenRecorder {
       markers: [...this.markers],
       micBlocked: this.micBlocked,
     };
+    this.composite?.close();
+    this.composite = null;
     for (const s of this.streams) for (const t of s.getTracks()) t.stop();
     void this.audioCtx?.close();
+    this.mix = null;
+    this.inputs = { mic: null, system: null };
     this.streams = [];
     this.audioCtx = null;
     this.meter = null;

@@ -2,8 +2,39 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { extFor, formatBytes, formatDuration, randomId, safeFilename } from './format';
 import { MIME_CANDIDATES, baseMime, pickMime } from './mime';
+import { bubbleRect } from './camera';
+import { DEFAULT_QUALITY, toQuality, videoBitrate, videoConstraints } from './quality';
 import { soundLevel } from './recorder';
 import { RecordingStore, type StoredRecording } from './store';
+
+describe('recording quality', () => {
+  it('limits the size only when asked to', () => {
+    expect(videoConstraints(DEFAULT_QUALITY)).toEqual({ frameRate: { ideal: 30, max: 30 } });
+    expect(videoConstraints({ resolution: '720p', frameRate: 60 })).toEqual({
+      frameRate: { ideal: 60, max: 60 },
+      width: { max: 1280 },
+      height: { max: 720 },
+    });
+  });
+
+  it('spends more bits on smoother video and fewer on smaller', () => {
+    expect(videoBitrate(DEFAULT_QUALITY)).toBe(5_000_000);
+    expect(videoBitrate({ resolution: '720p', frameRate: 30 })).toBe(3_000_000);
+    expect(videoBitrate({ resolution: '1080p', frameRate: 60 })).toBe(7_500_000);
+  });
+
+  it('ignores saved values it no longer knows', () => {
+    expect(toQuality('4k', '24')).toEqual(DEFAULT_QUALITY);
+    expect(toQuality('720p', '60')).toEqual({ resolution: '720p', frameRate: 60 });
+  });
+});
+
+describe('camera circle', () => {
+  it('sits in the bottom left corner, sized to the shorter side', () => {
+    expect(bubbleRect(1920, 1080)).toEqual({ x: 32, y: 789, size: 259 });
+    expect(bubbleRect(500, 1000)).toEqual({ x: 15, y: 865, size: 120 });
+  });
+});
 
 describe('soundLevel', () => {
   const tone = (amplitude: number) => new Float32Array(256).fill(amplitude);
