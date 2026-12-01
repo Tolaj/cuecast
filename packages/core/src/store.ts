@@ -61,7 +61,24 @@ const DB_VERSION = 2;
 export class RecordingStore {
   private dbp: Promise<IDBPDatabase<CuecastDB>> | null = null;
 
+  private channel: BroadcastChannel | null = null;
+
   constructor(private readonly dbName = 'cuecast') {}
+
+  /** Other tabs, pages and workers of this origin using the same store are told of a change. */
+  private changed(): void {
+    if (typeof BroadcastChannel === 'undefined') return;
+    this.channel ??= new BroadcastChannel(`cuecast-store:${this.dbName}`);
+    this.channel.postMessage('changed');
+  }
+
+  /** Calls `fn` when another context of this origin saves, renames or deletes a recording. */
+  onChange(fn: () => void): () => void {
+    if (typeof BroadcastChannel === 'undefined') return () => {};
+    const listener = new BroadcastChannel(`cuecast-store:${this.dbName}`);
+    listener.onmessage = () => fn();
+    return () => listener.close();
+  }
 
   private db(): Promise<IDBPDatabase<CuecastDB>> {
     this.dbp ??= openDB<CuecastDB>(this.dbName, DB_VERSION, {
@@ -85,6 +102,7 @@ export class RecordingStore {
 
   async save(rec: StoredRecording): Promise<void> {
     await (await this.db()).put('recordings', rec);
+    this.changed();
   }
 
   async get(id: string): Promise<StoredRecording | undefined> {
@@ -111,11 +129,13 @@ export class RecordingStore {
     const next = { ...rec, ...patch, id };
     await tx.store.put(next);
     await tx.done;
+    this.changed();
     return next;
   }
 
   async delete(id: string): Promise<void> {
     await (await this.db()).delete('recordings', id);
+    this.changed();
   }
 
   // ---------- Crash-safe recording ----------
