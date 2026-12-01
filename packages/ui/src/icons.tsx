@@ -38,6 +38,17 @@ export const MarkerIcon = (p: IconProps) => (
     <path d="M6 3h12v18l-6-4-6 4z" />
   </svg>
 );
+export const MoveIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />
+  </svg>
+);
+export const HandIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8" />
+    <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.3l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15" />
+  </svg>
+);
 export const PauseIcon = (p: IconProps) => (
   <svg {...base({ fill: 'currentColor', stroke: 'none', ...p })}>
     <rect x="6" y="5" width="4" height="14" rx="1" />
