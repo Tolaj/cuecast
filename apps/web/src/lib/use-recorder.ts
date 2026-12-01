@@ -1,6 +1,12 @@
 'use client';
 
-import type { CaptureSource, RecorderState } from '@cuecast/core';
+import type {
+  CaptureSource,
+  RecorderState,
+  SourceName,
+  Sources,
+  VideoQuality,
+} from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
 import { useEffect, useState } from 'react';
 import {
@@ -9,6 +15,7 @@ import {
   isRecordingSupported,
   pauseRecording,
   resumeRecording,
+  setSource,
   startRecording,
   stopRecording,
   useRecording,
@@ -18,6 +25,9 @@ export interface RecorderOptions {
   source: CaptureSource;
   systemAudio: boolean;
   mic: boolean;
+  micDeviceId?: string | undefined;
+  camera?: boolean | undefined;
+  quality?: VideoQuality | undefined;
 }
 
 export interface RecorderApi {
@@ -26,6 +36,8 @@ export interface RecorderApi {
   markers: Marker[];
   supported: boolean;
   agent: string | null;
+  sources: Sources;
+  setSource: (source: SourceName, on: boolean) => void;
   start: (opts: RecorderOptions) => Promise<void>;
   pause: () => void;
   resume: () => void;
@@ -53,6 +65,8 @@ export function useRecorder(): RecorderApi {
     elapsedMs: snap.elapsedMs,
     markers: snap.markers,
     agent: snap.agent,
+    sources: snap.sources,
+    setSource: (source, on) => void setSource(source, on),
     supported,
     start: (opts) => startRecording(opts),
     pause: safe(pauseRecording),

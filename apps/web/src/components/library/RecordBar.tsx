@@ -1,11 +1,21 @@
 'use client';
 
-import { formatDuration, type CaptureSource } from '@cuecast/core';
+import {
+  FRAME_RATES,
+  RESOLUTIONS,
+  formatDuration,
+  isCameraSupported,
+  resolutionLabel,
+  type CaptureSource,
+  type SourceName,
+} from '@cuecast/core';
 import { Button, Kbd, MarkerIcon, PauseIcon, PlayIcon, Spinner, cx } from '@cuecast/ui';
 import { useEffect, useRef, useState } from 'react';
 import { liveVideoTrack } from '@/lib/recording';
+import { listMicrophones, useRecordingPrefs, type Microphone } from '@/lib/recording-prefs';
 import type { RecorderApi } from '@/lib/use-recorder';
 import { KeepOnTopButton, openFloating } from '../FloatingControls';
+import { ChoiceMenu } from './ChoiceMenu';
 
 const SOURCES: { value: CaptureSource; label: string }[] = [
   { value: 'tab', label: 'Tab' },
@@ -16,9 +26,18 @@ const SOURCES: { value: CaptureSource; label: string }[] = [
 /** The pill-shaped bar that starts a recording. */
 export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
   const [source, setSource] = useState<CaptureSource>('tab');
-  const [systemAudio, setSystemAudio] = useState(true);
-  const [mic, setMic] = useState(false);
+  const [prefs, update] = useRecordingPrefs();
   const [starting, setStarting] = useState(false);
+  const [cameraSupported, setCameraSupported] = useState(false);
+  useEffect(() => setCameraSupported(isCameraSupported()), []);
+  const [mics, setMics] = useState<Microphone[] | 'blocked' | null>(null);
+  const loadMics = () =>
+    void listMicrophones()
+      .then(setMics)
+      .catch(() => setMics('blocked'));
+  const found = Array.isArray(mics) ? mics : [];
+  const chosen = found.find((m) => m.id === prefs.micDeviceId) ?? found[0];
+  const { resolution, frameRate } = prefs.quality;
 
   const input = (label: string, short: string, on: boolean, set: (v: boolean) => void) => (
     <button
@@ -41,7 +60,8 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           computer. You can still watch shared links here.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2 rounded-[28px] border border-line bg-surface p-2 md:rounded-full">
+      {/* What to record and the button on top; what to record it with underneath. */}
+      <div className="flex flex-wrap items-center gap-2 rounded-[28px] border border-line bg-surface p-2">
         <div role="radiogroup" aria-label="What to record" className="flex gap-0.5">
           {SOURCES.map((s) => (
             <button
@@ -59,15 +79,20 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
             </button>
           ))}
         </div>
-        {input('Tab and system audio', 'Audio', systemAudio, setSystemAudio)}
-        {input('Microphone', 'Mic', mic, setMic)}
         <button
           type="button"
           disabled={!recorder.supported || starting}
           aria-busy={starting || undefined}
           onClick={async () => {
             setStarting(true);
-            const started = recorder.start({ source, systemAudio, mic });
+            const started = recorder.start({
+              source,
+              systemAudio: prefs.systemAudio,
+              mic: prefs.mic,
+              micDeviceId: prefs.micDeviceId ?? undefined,
+              camera: cameraSupported && prefs.camera,
+              quality: prefs.quality,
+            });
             // Float the controls right away (this click is what lets Chrome do it), so they're
             // there when you switch to the tab, window or app you're recording.
             void openFloating().catch(() => {});
@@ -83,10 +108,79 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           )}
           Start recording
         </button>
+        <div className="flex basis-full flex-wrap items-center gap-2 border-t border-line pt-2">
+          {input('Tab and system audio', 'Audio', prefs.systemAudio, (systemAudio) =>
+            update({ systemAudio }),
+          )}
+          <ChoiceMenu
+            label="Microphone"
+            short="Mic"
+            summary={prefs.mic ? (chosen ? chosen.label : 'on') : 'off'}
+            onOpen={loadMics}
+            groups={[
+              {
+                title: 'Microphone',
+                note:
+                  mics === 'blocked'
+                    ? 'Blocked. Allow the microphone in your browser, then open this again.'
+                    : mics === null
+                      ? 'Looking for microphones…'
+                      : undefined,
+                choices: [
+                  ...found.map((m) => ({
+                    key: m.id,
+                    label: m.label,
+                    checked: prefs.mic && m.id === chosen?.id,
+                    onSelect: () => update({ mic: true, micDeviceId: m.id }),
+                  })),
+                  {
+                    key: 'none',
+                    label: 'No microphone',
+                    checked: !prefs.mic,
+                    onSelect: () => update({ mic: false }),
+                  },
+                ],
+              },
+            ]}
+          />
+          {cameraSupported &&
+            input('Camera', 'Camera', prefs.camera, (camera) => update({ camera }))}
+          <ChoiceMenu
+            label="Video quality"
+            short="Quality"
+            summary={`${resolutionLabel(resolution)}${frameRate === 60 ? ' · 60 fps' : ''}`}
+            groups={[
+              {
+                title: 'Resolution',
+                choices: RESOLUTIONS.map((r) => ({
+                  key: r,
+                  label: resolutionLabel(r),
+                  checked: r === resolution,
+                  onSelect: () => update({ quality: { resolution: r, frameRate } }),
+                })),
+              },
+              {
+                title: 'Frame rate',
+                choices: FRAME_RATES.map((f) => ({
+                  key: String(f),
+                  label: `${f} fps`,
+                  checked: f === frameRate,
+                  onSelect: () => update({ quality: { resolution, frameRate: f } }),
+                })),
+              },
+            ]}
+          />
+        </div>
       </div>
     </>
   );
 }
+
+const LIVE_SWITCHES: { source: SourceName; off: string; on: string }[] = [
+  { source: 'mic', off: 'Mute mic', on: 'Unmute mic' },
+  { source: 'camera', off: 'Turn camera off', on: 'Turn camera on' },
+  { source: 'system', off: 'Mute audio', on: 'Unmute audio' },
+];
 
 /** Timer, controls and markers while a recording runs. */
 export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
@@ -141,6 +235,15 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
               <MarkerIcon />
               Add marker <Kbd>M</Kbd>
             </Button>
+            {LIVE_SWITCHES.map(({ source, off, on }) => {
+              const value = recorder.sources[source];
+              if (value === null) return null;
+              return (
+                <Button key={source} onClick={() => recorder.setSource(source, !value)}>
+                  {value ? off : on}
+                </Button>
+              );
+            })}
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
             <Button variant="ink" onClick={recorder.stop}>

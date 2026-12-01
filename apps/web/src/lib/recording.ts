@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  NO_SOURCES,
   ScreenRecorder,
   baseMime,
   captureFrame,
@@ -12,11 +13,15 @@ import {
   type CaptureSource,
   type RecorderState,
   type RecordingResult,
+  type SourceName,
+  type Sources,
   type StoredRecording,
+  type VideoQuality,
 } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
 import { useSyncExternalStore } from 'react';
 import { saveRecording, store } from './library';
+import { loadPrefs } from './recording-prefs';
 import { toast } from './toast';
 
 /**
@@ -28,6 +33,11 @@ export interface StartOptions {
   source: CaptureSource;
   systemAudio: boolean;
   mic: boolean;
+  /** Microphone and quality default to the ones chosen on this browser. */
+  micDeviceId?: string | undefined;
+  quality?: VideoQuality | undefined;
+  /** Off unless asked for: an agent never turns the camera on. */
+  camera?: boolean | undefined;
   title?: string | undefined;
   /** Set when an AI agent asked for the recording (shown in a banner). */
   agent?: string | undefined;
@@ -38,6 +48,8 @@ export interface RecordingSnapshot {
   elapsedMs: number;
   markers: Marker[];
   agent: string | null;
+  /** The microphone, camera and shared sound of the running recording. */
+  sources: Sources;
   /** An agent asked to record but the browser needs a click on "Choose what to share". */
   pendingAgentStart: { agent: string | null; source: CaptureSource } | null;
 }
@@ -59,6 +71,7 @@ let snap: RecordingSnapshot = {
   elapsedMs: 0,
   markers: [],
   agent: null,
+  sources: NO_SOURCES,
   pendingAgentStart: null,
 };
 const listeners = new Set<() => void>();
@@ -181,11 +194,12 @@ function getRecorder(): ScreenRecorder {
       }
     },
     onChunk: writeChunk,
+    onSourcesChange: (sources) => set({ sources }),
     // Also fires when the browser's own "Stop sharing" bar ends the capture.
     onStop: (result) => {
       const title = pendingTitle;
       pendingTitle = undefined;
-      set({ markers: [], elapsedMs: 0, agent: null });
+      set({ markers: [], elapsedMs: 0, agent: null, sources: NO_SOURCES });
       if (discarding) {
         discarding = false;
         // Drop the crash copy too, so it isn't offered for recovery later.
@@ -211,9 +225,24 @@ export function audioLevel(): number | null {
   return recorder?.level() ?? null;
 }
 
-/** The video being captured right now, for a live preview. */
+/** The video being recorded right now, camera included, for a live preview. */
 export function liveVideoTrack(): MediaStreamTrack | null {
-  return recorder?.videoTrack ?? null;
+  return recorder?.previewTrack ?? null;
+}
+
+const SOURCE_NAMES: Record<SourceName, string> = {
+  mic: 'microphone',
+  camera: 'camera',
+  system: 'sound',
+};
+
+/** Switches the microphone, camera or shared sound of the running recording. */
+export async function setSource(source: SourceName, on: boolean): Promise<void> {
+  try {
+    await recorder?.setSource(source, on);
+  } catch {
+    toast(`Couldn't turn on the ${SOURCE_NAMES[source]}. Allow it in your browser.`, 'warn');
+  }
 }
 
 async function doStart(opts: StartOptions): Promise<void> {
@@ -221,15 +250,24 @@ async function doStart(opts: StartOptions): Promise<void> {
   if (r.state !== 'idle') throw new RecordingError('already-recording', 'Already recording');
   set({ state: 'starting' });
   try {
-    await r.start({ source: opts.source, systemAudio: opts.systemAudio, mic: opts.mic });
+    const prefs = loadPrefs();
+    await r.start({
+      source: opts.source,
+      systemAudio: opts.systemAudio,
+      mic: opts.mic,
+      micDeviceId: opts.micDeviceId ?? prefs.micDeviceId ?? undefined,
+      quality: opts.quality ?? prefs.quality,
+      camera: !!opts.camera,
+    });
   } catch (e) {
     set({ state: 'idle' });
     throw e;
   }
   pendingTitle = opts.title;
   beginCrashSafety(r, opts.title);
-  set({ markers: [], agent: opts.agent ?? null });
+  set({ markers: [], agent: opts.agent ?? null, sources: r.sources });
   if (r.micWasBlocked) toast('Microphone blocked. Recording without it.', 'warn');
+  if (r.cameraWasBlocked) toast('Camera unavailable. Recording without it.', 'warn');
 }
 
 /** Started by a click in the page. Cancelling the picker isn't an error worth shouting about. */

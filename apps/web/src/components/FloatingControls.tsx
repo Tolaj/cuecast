@@ -3,7 +3,7 @@
 import { formatDuration } from '@cuecast/core';
 import {
   FloatIcon,
-  RECORDER_FLOAT_SIZE,
+  RECORDER_SIZE,
   RecorderWidget,
   cx,
   type RecorderWidgetProps,
@@ -40,8 +40,10 @@ function closeFloating(): void {
 export async function openFloating(): Promise<void> {
   const api = pipApi();
   if (!api || floating) return;
+  // A web page can't resize this window as you point at it, so it holds both rows.
   const win = await api.requestWindow({
-    ...RECORDER_FLOAT_SIZE,
+    width: 264,
+    height: RECORDER_SIZE.openHeight,
     preferInitialWindowPlacement: true,
   });
   // Same styles and fonts as the page. Links get absolute URLs: the new window has no base URL.
@@ -86,6 +88,8 @@ export function useWidget(): RecorderWidgetProps | null {
     state: s === 'starting' ? 'starting' : s === 'recording' || s === 'paused' ? s : 'saving',
     time: formatDuration(recorder.elapsedMs),
     getLevel: audioLevel,
+    sources: recorder.sources,
+    onSource: recorder.setSource,
     onPause: recorder.pause,
     onResume: recorder.resume,
     onMarker: () => recorder.addMarker(),
@@ -101,7 +105,7 @@ function FloatingBar() {
   useEffect(() => {
     if (!widget) closeFloating();
   }, [widget]);
-  return widget ? <RecorderWidget {...widget} className="h-screen" /> : null;
+  return widget ? <RecorderWidget {...widget} alwaysOpen className="h-screen" /> : null;
 }
 
 /**
