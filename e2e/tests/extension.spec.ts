@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -14,7 +15,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { CAPTURE_TARGET_TITLE } from '../playwright.config';
-import { receivedFile } from './helpers';
+import { receivedFile, signIn } from './helpers';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const EXT_DIR = resolve(here, '../../apps/extension/dist');
@@ -276,7 +277,9 @@ test.describe('Chrome extension', () => {
       const library = ctx.waitForEvent('page');
       await bar.getByRole('button', { name: 'Library' }).click();
       const lib = await library;
-      await expect(lib.getByText('Pair with an AI agent')).toBeVisible();
+      // The one library is the website's.
+      await lib.waitForURL('**/library');
+      await expect(lib.getByRole('heading', { name: 'Library' })).toBeVisible();
       await lib.close();
       await bar.getByRole('button', { name: 'Close' }).click();
       await expect(bar).toHaveCount(0);
@@ -782,10 +785,114 @@ test.describe('Chrome extension', () => {
       // The whole file came across from the extension.
       await expect(web.getByRole('button', { name: 'Download' })).toBeVisible({ timeout: 30_000 });
 
-      // And the website's library lists it.
+      // And the website's library lists it, in the same list as everything else.
       await web.goto('/library');
-      const list = web.getByTestId('extension-recordings');
-      await expect(list.getByText('Made in the extension')).toBeVisible();
+      const row = web.locator(`[data-id="${id}"]`);
+      await expect(row).toHaveAttribute('data-where', 'extension');
+      await expect(web.getByTestId('library').getByLabel('Recording name')).toHaveValue(
+        'Made in the extension',
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('a recording saved in the extension shows up on the website at once, and can be managed there', async () => {
+    const ctx = await launchWithExtension();
+    try {
+      const web = await ctx.newPage();
+      await web.goto('/library');
+      await expect(web.getByText('No recordings yet')).toBeVisible();
+      const ext = await extensionPage(ctx);
+      // Saved while the library page is open: no reload.
+      const { id } = await send<{ id: string }>(ext, {
+        target: 'offscreen',
+        type: 'e2e.seed',
+        size: 4096,
+        name: 'Just recorded',
+      });
+      const row = web.locator(`[data-id="${id}"]`);
+      await expect(row).toHaveAttribute('data-where', 'extension');
+      await expect(row).toContainText('In the Chrome extension');
+
+      // Renamed on the website, it is renamed in the extension.
+      const name = row.getByLabel('Recording name');
+      await name.fill('Renamed on the website');
+      await name.blur();
+      await expect
+        .poll(async () =>
+          (await send<{ name: string }[]>(ext, { target: 'offscreen', type: 'site.list' })).map(
+            (r) => r.name,
+          ),
+        )
+        .toEqual(['Renamed on the website']);
+
+      // Deleted on the website, it is gone from the extension.
+      web.once('dialog', (d) => void d.accept());
+      // The newest row starts open.
+      const more = web.getByRole('button', { name: 'More for Renamed on the website' });
+      if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+      await row.getByRole('button', { name: 'Delete' }).click();
+      await expect(row).toHaveCount(0);
+      expect(await send<unknown[]>(ext, { target: 'offscreen', type: 'site.list' })).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('another browser gets a recording straight from the extension', async ({ browser }) => {
+    test.setTimeout(150_000);
+    const ctx = await launchWithExtension();
+    try {
+      const email = `ext-sync-${Date.now()}@example.com`;
+      const ext = await extensionPage(ctx);
+      await send(ext, { target: 'background', type: 'auth.testSignIn', email });
+      await expect
+        .poll(
+          async () =>
+            (
+              await send<{ signedIn: boolean }>(ext, {
+                target: 'offscreen',
+                type: 'records.status',
+              })
+            ).signedIn,
+        )
+        .toBe(true);
+      // Recordings made from now on are added by themselves.
+      await ext.waitForFunction(() => !!localStorage.getItem('cuecast:sync'));
+      const size = 2 * 1024 * 1024 + 11;
+      const { id } = await send<{ id: string }>(ext, {
+        target: 'offscreen',
+        type: 'e2e.seed',
+        size,
+        name: 'Made in the extension',
+      });
+      const bytes = Buffer.alloc(size);
+      for (let i = 0; i < size; i++) bytes[i] = (i * 31 + 7) & 0xff;
+      const sha = createHash('sha256').update(bytes).digest('hex');
+
+      const other = await browser.newContext();
+      const b = await other.newPage();
+      await signIn(b, email);
+      // The extension tells the account a moment after saving.
+      await expect
+        .poll(async () =>
+          (
+            (await (await b.request.get('/api/recordings')).json()) as {
+              recordings: { id: string }[];
+            }
+          ).recordings.some((r) => r.id === id),
+        )
+        .toBe(true);
+      await b.goto('/library');
+      const row = b.locator(`[data-id="${id}"]`);
+      await expect(row).toHaveAttribute('data-where', 'elsewhere', { timeout: 30_000 });
+      await expect(row).toContainText('In the extension on another device');
+      await row.getByRole('button', { name: 'Get video' }).click();
+      await expect(row).toHaveAttribute('data-where', 'here', { timeout: 90_000 });
+      await b.waitForFunction(() => !!window.__cuecast);
+      expect(await b.evaluate((i) => window.__cuecast!.digest(i), id)).toBe(sha);
+      await other.close();
     } finally {
       await ctx.close();
     }

@@ -15,6 +15,7 @@ interface Received {
 type Hooks = {
   seed(size: number, name?: string): Promise<SeedResult>;
   share(id: string): Promise<string>;
+  digest(id: string): Promise<string | null>;
   hosted(slug: string): boolean;
 };
 
