@@ -49,6 +49,11 @@ export interface ShareHostOptions {
   onModeChange?: (mode: WakeMode) => void;
   /** The link can't be served from here any more (revoked, expired, deleted...). */
   onLinkError?: (slug: string, error: LinkError) => void;
+  /**
+   * Someone is waiting on a link this host doesn't know yet, such as the private link another of
+   * your devices just made to ask for a video. Load your links, `share` it, then `wake()`.
+   */
+  onUnknownSlug?: (slug: string) => void;
   PeerConnection?: typeof RTCPeerConnection;
 }
 
@@ -65,6 +70,8 @@ const ANSWER_ROUNDS = 2;
 const MAX_BACKOFF_MS = 30_000;
 /** Pause before asking again when the inbox only repeats viewers we're already connecting. */
 const REPEAT_PAUSE_MS = 1000;
+/** How often a host asks the app about the same link it doesn't know. */
+const UNKNOWN_EVERY_MS = 2000;
 
 /** Waits for the viewer's `request`. Older or silent viewers get a fresh transfer from byte 0. */
 function waitForRequest(dc: RTCDataChannel): Promise<TransferRequest> {
@@ -106,6 +113,9 @@ export class ShareHost {
   private online = false;
   private mode: WakeMode = 'poll';
   private heartbeat: ReturnType<typeof setInterval> | null = null;
+  /** Stay reachable with no link served, for the owner's other devices asking for a video. */
+  private standing = false;
+  private unknownAt = new Map<string, number>();
   private loop: Promise<void> | null = null;
   private generation = 0;
 
@@ -132,7 +142,17 @@ export class ShareHost {
   unshare(slug: string): void {
     if (!this.entries.delete(slug)) return;
     for (const [id, p] of this.peers) if (p.slug === slug) this.closePeer(id);
-    if (this.entries.size === 0) this.stop();
+    if (this.entries.size === 0 && !this.standing) this.stop();
+  }
+
+  /**
+   * Stay online (and reachable by push or long-poll) even with no link to serve, so the owner's
+   * other devices can ask this one for a video. Turning it off with nothing served goes offline.
+   */
+  setStandby(on: boolean): void {
+    this.standing = on;
+    if (on && !this.running) void this.start();
+    else if (!on && this.running && this.entries.size === 0) this.stop();
   }
 
   status(slug: string): ShareStatus | null {
@@ -144,6 +164,7 @@ export class ShareHost {
   stop(): void {
     const wasRunning = this.running;
     this.running = false;
+    this.standing = false;
     this.generation++;
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
@@ -159,7 +180,7 @@ export class ShareHost {
 
   /** A push said a viewer is waiting (or the app woke up): check the inbox right away. */
   async wake(): Promise<void> {
-    if (!this.running || !this.entries.size) return;
+    if (!this.running) return;
     try {
       const sessions = await this.call(() =>
         this.opts.signaling.inbox(this.opts.deviceId, this.slugs, 0),
@@ -212,7 +233,7 @@ export class ShareHost {
   /** Fallback without push: one long-poll at a time, each waiting up to 25 s on the server. */
   private async pollLoop(gen: number): Promise<void> {
     let backoff = 1000;
-    while (gen === this.generation && this.running && this.entries.size) {
+    while (gen === this.generation && this.running && (this.entries.size || this.standing)) {
       try {
         const sessions = await this.call(() =>
           this.opts.signaling.inbox(this.opts.deviceId, this.slugs, MAX_WAIT_SECONDS, [
@@ -263,6 +284,15 @@ export class ShareHost {
     for (const s of sessions) {
       // An inbox check can return a session we're already connecting.
       if (this.seen.has(s.id)) continue;
+      if (!this.entries.has(s.slug)) {
+        // Not ours to serve yet: let the app learn about the link first, and ask again.
+        const last = this.unknownAt.get(s.slug) ?? 0;
+        if (Date.now() - last > UNKNOWN_EVERY_MS) {
+          this.unknownAt.set(s.slug, Date.now());
+          this.opts.onUnknownSlug?.(s.slug);
+        }
+        continue;
+      }
       this.seen.add(s.id);
       this.connecting.add(s.id);
       started++;
