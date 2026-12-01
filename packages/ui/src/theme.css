@@ -48,6 +48,26 @@
   color-scheme: dark;
 }
 
+/*
+ * The app pages: a warm off-white canvas with white cards, soft lines and a deep navy for ink and
+ * the main buttons. Scoped to the app frame; the landing page and shared links keep black and white.
+ */
+.app-theme {
+  --bg: rgb(244 243 239);
+  --surface: rgb(255 255 255);
+  --raised: rgb(246 245 241);
+  --line: rgb(235 233 227);
+  --ink: rgb(20 21 46);
+  --muted: rgb(107 108 124);
+  --faint: rgb(104 105 119);
+  --accent: rgb(20 21 46);
+  --accent-ink: rgb(255 255 255);
+  --accent-soft: rgb(236 236 244);
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--ink);
+}
+
 .on-black,
 .on-white {
   color: var(--ink);
