@@ -1,7 +1,7 @@
 'use client';
 
 import type { Marker } from '@cuecast/protocol';
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /**
  * Recordings stored in the Cuecast Chrome extension. The extension's site bridge (a content script
@@ -130,31 +130,85 @@ export interface ExtensionLibrary {
   error: string | null;
 }
 
-export function useExtensionRecordings(): ExtensionLibrary {
-  const [state, setState] = useState<ExtensionLibrary>({
-    installed: undefined,
-    recordings: [],
-    error: null,
-  });
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      const found = await detectExtension();
-      if (!found) {
-        if (alive) setState({ installed: false, recordings: [], error: null });
+export const renameExtensionRecording = (id: string, name: string) =>
+  ask<true>({ type: 'rename', id, name }).then(() => refreshExtensionRecordings());
+
+export const deleteExtensionRecording = (id: string) =>
+  ask<true>({ type: 'delete', id }).then(() => refreshExtensionRecordings());
+
+/** Makes (or reuses) the link for a recording in the extension, which has to be signed in. */
+export const shareExtensionRecording = (id: string) =>
+  ask<{ url: string; slug: string }>({ type: 'share', id }, 60_000);
+
+/** The extension's recordings, kept up to date: it says so when one is saved, renamed or deleted. */
+let library: ExtensionLibrary = { installed: undefined, recordings: [], error: null };
+const subscribers = new Set<() => void>();
+const SERVER_LIBRARY: ExtensionLibrary = library;
+let started = false;
+let refreshing: Promise<void> | null = null;
+let again = false;
+
+function publish(next: ExtensionLibrary): void {
+  library = next;
+  for (const s of subscribers) s();
+}
+
+/** Reads the list again. Calls made while one is running share a single follow-up read. */
+export function refreshExtensionRecordings(): Promise<void> {
+  if (refreshing) {
+    again = true;
+    return refreshing;
+  }
+  refreshing = (async () => {
+    try {
+      if (!(await detectExtension())) {
+        publish({ installed: false, recordings: [], error: null });
         return;
       }
       try {
         const recordings = await listExtensionRecordings();
         recordings.sort((a, b) => b.createdAt - a.createdAt);
-        if (alive) setState({ installed: true, recordings, error: null });
+        publish({ installed: true, recordings, error: null });
       } catch (e) {
-        if (alive) setState({ installed: true, recordings: [], error: (e as Error).message });
+        publish({ installed: true, recordings: library.recordings, error: (e as Error).message });
       }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return state;
+    } finally {
+      refreshing = null;
+      if (again) {
+        again = false;
+        void refreshExtensionRecordings();
+      }
+    }
+  })();
+  return refreshing;
+}
+
+function start(): void {
+  if (started || typeof window === 'undefined') return;
+  started = true;
+  install();
+  window.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as { source?: string; type?: string } | null;
+    if (e.source === window && e.origin === location.origin && d?.source === FROM_EXT) {
+      if (d.type === 'changed') void refreshExtensionRecordings();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && library.installed) {
+      void refreshExtensionRecordings();
+    }
+  });
+  void refreshExtensionRecordings();
+}
+
+export function useExtensionRecordings(): ExtensionLibrary {
+  return useSyncExternalStore(
+    (cb) => {
+      subscribers.add(cb);
+      start();
+      return () => subscribers.delete(cb);
+    },
+    () => library,
+    () => SERVER_LIBRARY,
+  );
 }

@@ -15,6 +15,7 @@ import { getRtcConfig } from './config';
 import { getDeviceId } from './device';
 import { askForViewerAlerts, onViewerPush, subscribePush } from './push';
 import { refreshLibrary, store } from './library';
+import { holdsSyncedRecord, startRecords, subscribeRecords } from './records';
 import { getSession, subscribeSession } from './session';
 
 /**
@@ -24,8 +25,10 @@ import { getSession, subscribeSession } from './session';
  */
 
 export interface SenderSnapshot {
-  /** This user's links, newest first. Empty when signed out. */
+  /** The links this user shares, newest first. Empty when signed out. */
   links: Link[];
+  /** Those and the private ones other devices ask for, which this browser also serves. */
+  allLinks: Link[];
   loaded: boolean;
   /** Live hosting status by slug, for links this tab serves. */
   statuses: Record<string, ShareStatus>;
@@ -41,6 +44,7 @@ export interface SenderSnapshot {
 
 let snap: SenderSnapshot = {
   links: [],
+  allLinks: [],
   loaded: false,
   statuses: {},
   leader: false,
@@ -83,6 +87,8 @@ function getHost(): ShareHost {
     onStatus: (s) => set({ statuses: { ...snap.statuses, [s.slug]: s } }),
     onConnectionChange: (online) => set({ online }),
     onModeChange: (wakeMode) => set({ wakeMode }),
+    // One of your own devices asked for a video: its private link is new to this browser.
+    onUnknownSlug: () => void refreshLinks().then(() => host?.wake()),
     onLinkError: (slug, error) => {
       const { [slug]: _gone, ...statuses } = snap.statuses;
       set({ statuses, errors: { ...snap.errors, [slug]: ERROR_COPY[error] } });
@@ -91,6 +97,8 @@ function getHost(): ShareHost {
   });
   return host;
 }
+
+const sharedOnly = (links: Link[]): Link[] => links.filter((l) => l.kind === 'share');
 
 /** Links this browser can serve: active, keep sharing on, made on this device, recording present. */
 async function eligibleSlugs(links: Link[]): Promise<Map<string, string>> {
@@ -111,15 +119,17 @@ async function reconcile(): Promise<void> {
     set({ statuses: {}, online: false });
     return;
   }
-  const want = await eligibleSlugs(snap.links);
+  const want = await eligibleSlugs(snap.allLinks);
   const h = getHost();
+  // Reachable for your other devices whenever this browser holds a video listed in your account.
+  h.setStandby(holdsSyncedRecord());
   for (const slug of h.slugs) if (!want.has(slug)) h.unshare(slug);
   for (const [slug, recordingId] of want) {
     if (h.slugs.includes(slug)) continue;
     h.share(slug, async () => {
       // Re-read for every viewer so renames show up and a deleted recording stops being served.
       const r = await store.get(recordingId);
-      const link = snap.links.find((l) => l.slug === slug);
+      const link = snap.allLinks.find((l) => l.slug === slug);
       if (!r || !link) return null;
       return {
         blob: r.blob,
@@ -143,13 +153,13 @@ async function reconcile(): Promise<void> {
 
 export async function refreshLinks(): Promise<void> {
   if (getSession().status !== 'signed-in') {
-    set({ links: [], loaded: true, linksError: false });
+    set({ links: [], allLinks: [], loaded: true, linksError: false });
     await reconcile();
     return;
   }
   try {
     const { links } = await api<{ links: Link[] }>('/links');
-    set({ links, loaded: true, linksError: false });
+    set({ links: sharedOnly(links), allLinks: links, loaded: true, linksError: false });
   } catch {
     // Keep the last good list on screen rather than claiming there are no links.
     set({ loaded: true, linksError: true });
@@ -177,8 +187,13 @@ export function startSender(): void {
   }
 
   subscribeSession(() => void refreshLinks());
+  // Whether this browser holds a listed video changes what it has to stay reachable for.
+  subscribeRecords(() => void reconcile());
+  startRecords();
   void refreshLinks();
-  onViewerPush(() => void host?.wake());
+  // A viewer may be one of your own devices asking for a video, whose private link this browser
+  // doesn't know yet: load the links first, then answer.
+  onViewerPush(() => void refreshLinks().then(() => host?.wake()));
   // View counts and link status, only while someone is looking. Viewers don't depend on this.
   pollTimer = setInterval(() => {
     if (document.visibilityState === 'visible') void refreshLinks();
@@ -235,27 +250,36 @@ async function createShare(recordingId: string): Promise<Link> {
   };
   const { link } = await api<{ link: Link }>('/links', { method: 'POST', json: body });
   const { [link.slug]: _cleared, ...errors } = snap.errors;
-  set({ links: [link, ...snap.links.filter((l) => l.slug !== link.slug)], errors });
+  set({
+    links: [link, ...snap.links.filter((l) => l.slug !== link.slug)],
+    allLinks: [link, ...snap.allLinks.filter((l) => l.slug !== link.slug)],
+    errors,
+  });
   await reconcile();
   return link;
 }
 
 export async function updateLink(slug: string, patch: UpdateLink): Promise<Link> {
   const link = await api<Link>(`/links/${slug}`, { method: 'PATCH', json: patch });
-  set({ links: snap.links.map((l) => (l.slug === slug ? link : l)) });
+  const swap = (all: Link[]) => all.map((l) => (l.slug === slug ? link : l));
+  set({ links: swap(snap.links), allLinks: swap(snap.allLinks) });
   await reconcile();
   return link;
 }
 
 export async function revokeLink(slug: string): Promise<void> {
   const link = await api<Link>(`/links/${slug}/revoke`, { method: 'POST' });
-  set({ links: snap.links.map((l) => (l.slug === slug ? link : l)) });
+  const swap = (all: Link[]) => all.map((l) => (l.slug === slug ? link : l));
+  set({ links: swap(snap.links), allLinks: swap(snap.allLinks) });
   await reconcile();
 }
 
 export async function deleteLink(slug: string): Promise<void> {
   await api(`/links/${slug}`, { method: 'DELETE' });
-  set({ links: snap.links.filter((l) => l.slug !== slug) });
+  set({
+    links: snap.links.filter((l) => l.slug !== slug),
+    allLinks: snap.allLinks.filter((l) => l.slug !== slug),
+  });
   await reconcile();
 }
 

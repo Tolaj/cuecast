@@ -1,7 +1,7 @@
 'use client';
 
 import type { StoredRecording } from '@cuecast/core';
-import { refreshLibrary, store } from './library';
+import { saveRecording, store } from './library';
 import { senderTestHooks, shareRecording } from './sender';
 
 export async function sha256Hex(blob: Blob): Promise<string> {
@@ -34,8 +34,8 @@ export function installTestHooks(): void {
         blob,
         thumb: null,
       };
-      await store.save(rec);
-      await refreshLibrary();
+      // Like a real recording: the account's record follows.
+      await saveRecording(rec);
       return { id: rec.id, sha256: await sha256Hex(blob) };
     },
     /** Ids of recordings in this browser, newest first. */
