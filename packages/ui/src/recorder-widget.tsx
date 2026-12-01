@@ -52,8 +52,8 @@ export interface RecorderWidgetProps {
   onStop: () => void;
   /**
    * The microphone, camera and shared sound: true is on, false is off, null isn't part of this
-   * recording. Shared sound can still be added (the browser asks again); the others can't. Their
-   * switches are left out when this isn't given.
+   * recording. Shared sound can still be added (the browser asks again). Their switches are left
+   * out when this isn't given.
    */
   sources?: Record<RecorderSource, boolean | null>;
   /** Something wrong with this recording, shown once as soon as it is known. */
@@ -138,7 +138,7 @@ const SOURCE_BUTTONS = [
     name: 'Camera',
     on: CameraIcon,
     off: CameraOffIcon,
-    unavailable: 'The camera was off at the start. Turn it on before the next recording.',
+    unavailable: 'This browser can’t add a camera to recordings.',
     failed: 'The camera didn’t start. Check that it is allowed and not in use.',
   },
   {
