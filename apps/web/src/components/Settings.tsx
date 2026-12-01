@@ -7,10 +7,9 @@ import { useEffect, useState } from 'react';
 import { deleteAccount, signOut, useSession } from '@/lib/session';
 import { toast } from '@/lib/toast';
 import { AgentsSettings } from './AgentsSettings';
-import { AppShell } from './AppShell';
+import { AppFrame } from './app/AppFrame';
 import { KeepRecordingsButton } from './SidePanels';
 import { SignInDialog } from './SignInDialog';
-import { AppHeader, Hero } from './SiteHeader';
 
 const SECTIONS = [
   { id: 'agents', label: 'AI agent' },
@@ -36,51 +35,45 @@ export function Settings() {
   }, []);
 
   return (
-    <AppShell>
-      <Hero header={<AppHeader />}>
-        <div id="main" tabIndex={-1} className="pb-2 pt-8 outline-none">
-          <h1 className="text-[clamp(36px,5vw,64px)] font-bold leading-none tracking-[-0.055em]">
-            Settings
-          </h1>
-        </div>
-      </Hero>
-      <main className="mx-auto grid max-w-[1248px] grid-cols-[minmax(0,1fr)] items-start gap-8 px-6 py-10 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
-        <nav aria-label="Settings sections" className="md:sticky md:top-6">
-          <ul className="flex flex-wrap gap-1 md:flex-col">
-            {SECTIONS.map((s) => (
-              <li key={s.id}>
-                <a
-                  href={`#${s.id}`}
-                  aria-current={section === s.id ? 'page' : undefined}
-                  onClick={() => setSection(s.id)}
-                  className={cx(
-                    'flex h-11 items-center whitespace-nowrap rounded-full px-5 font-semibold',
-                    section === s.id
-                      ? 'bg-ink text-bg'
-                      : cx('hover:bg-raised', 'danger' in s ? 'text-danger' : 'text-ink'),
-                  )}
-                >
-                  {s.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div className="min-w-0 max-w-[900px]">
-          {section === 'agents' && <AgentsSettings />}
-          {section === 'account' && <AccountSection />}
-          {section === 'storage' && <StorageSection />}
-          {section === 'delete' && <DangerSection />}
-        </div>
-      </main>
-    </AppShell>
+    <AppFrame title="Settings">
+      <nav aria-label="Settings sections" className="mb-6 border-b border-line">
+        <ul className="-mb-px flex flex-wrap gap-1">
+          {SECTIONS.map((s) => (
+            <li key={s.id}>
+              <a
+                href={`#${s.id}`}
+                aria-current={section === s.id ? 'page' : undefined}
+                onClick={() => setSection(s.id)}
+                className={cx(
+                  'flex h-10 items-center whitespace-nowrap border-b-2 px-3.5 text-sm font-semibold',
+                  section === s.id
+                    ? 'border-ink text-ink'
+                    : cx(
+                        'border-transparent hover:text-ink',
+                        'danger' in s ? 'text-danger' : 'text-muted',
+                      ),
+                )}
+              >
+                {s.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="min-w-0 max-w-[820px]">
+        {section === 'agents' && <AgentsSettings />}
+        {section === 'account' && <AccountSection />}
+        {section === 'storage' && <StorageSection />}
+        {section === 'delete' && <DangerSection />}
+      </div>
+    </AppFrame>
   );
 }
 
 function Heading({ title, note }: { title: string; note?: string }) {
   return (
     <div className="mb-4">
-      <h2 className="text-[28px] font-bold">{title}</h2>
+      <h2 className="text-xl font-semibold tracking-[-0.02em]">{title}</h2>
       {note && <p className="mt-1 text-faint">{note}</p>}
     </div>
   );

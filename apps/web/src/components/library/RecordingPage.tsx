@@ -17,12 +17,11 @@ import { loadExtensionRecording, useExtensionRecordings } from '@/lib/extension'
 import { useLibrary } from '@/lib/library';
 import { useSender } from '@/lib/sender';
 import { useSession } from '@/lib/session';
-import { AppShell } from '../AppShell';
+import { AppFrame } from '../app/AppFrame';
 import { useObjectUrl } from '../useObjectUrl';
 import { Player, usePlayback } from '../Player';
 import { ShareDialog } from '../ShareDialog';
 import { SignInDialog } from '../SignInDialog';
-import { AppHeader, Hero } from '../SiteHeader';
 import {
   ExpirySelect,
   LinkSwitches,
@@ -45,42 +44,41 @@ export function RecordingPage({ id }: { id: string }) {
   }, [rec]);
 
   return (
-    <AppShell>
+    <>
       {rec ? (
         <Recording rec={rec} />
       ) : (
-        <>
-          <Hero header={<AppHeader />}>
-            <div id="main" tabIndex={-1} className="py-8 outline-none">
-              {!loaded ? (
-                <div aria-busy="true">
-                  <span className="sr-only" role="status">
-                    Loading the recording…
-                  </span>
-                  <Skeleton className="aspect-video w-full max-w-3xl !rounded-[20px]" />
-                  <Skeleton className="mt-5 h-8 w-72" />
-                </div>
-              ) : (
-                <>
-                  <h1 className="text-4xl font-bold">That recording isn&apos;t in this browser</h1>
-                  <p className="mt-3 max-w-xl text-muted">
-                    Recordings stay in the browser that made them. It may have been deleted, or it
-                    lives somewhere else.
-                  </p>
-                  <Link
-                    href="/library"
-                    className="mt-6 inline-flex h-10 items-center rounded-full bg-ink px-5 text-sm font-semibold text-bg"
-                  >
-                    Back to your library
-                  </Link>
-                </>
-              )}
-            </div>
-          </Hero>
-          <main />
-        </>
+        <AppFrame title="Recording" back={{ href: '/library', label: 'Library' }}>
+          <div className="py-2">
+            {!loaded ? (
+              <div aria-busy="true">
+                <span className="sr-only" role="status">
+                  Loading the recording…
+                </span>
+                <Skeleton className="aspect-video w-full max-w-3xl !rounded-[20px]" />
+                <Skeleton className="mt-5 h-8 w-72" />
+              </div>
+            ) : (
+              <>
+                <h2 className="text-2xl font-semibold tracking-[-0.02em]">
+                  That recording isn&apos;t in this browser
+                </h2>
+                <p className="mt-3 max-w-xl text-muted">
+                  Recordings stay in the browser that made them. It may have been deleted, or it
+                  lives somewhere else.
+                </p>
+                <Link
+                  href="/library"
+                  className="mt-6 inline-flex h-10 items-center rounded-full bg-ink px-5 text-sm font-semibold text-bg"
+                >
+                  Back to your library
+                </Link>
+              </>
+            )}
+          </div>
+        </AppFrame>
       )}
-    </AppShell>
+    </>
   );
 }
 
@@ -93,44 +91,34 @@ function Recording({ rec }: { rec: StoredRecording }) {
   const link = sender.links.find((l) => l.localRecordingId === rec.id && l.status === 'active');
 
   return (
-    <>
-      <Hero header={<AppHeader breadcrumb={rec.name} />}>
-        <div
-          id="main"
-          tabIndex={-1}
-          className="flex flex-wrap items-end justify-between gap-4 pb-1 pt-4 outline-none"
-        >
-          <div className="min-w-[min(100%,320px)] flex-1">
-            <h1 className="sr-only">{rec.name}</h1>
-            <input
-              ref={nameRef}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onBlur={async () => setName(await rename(rec, link, name))}
-              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-              maxLength={200}
-              aria-label="Recording name"
-              className="-mx-1 w-full rounded-md bg-transparent px-1 text-2xl font-bold tracking-[-0.045em] text-ellipsis sm:text-[40px]"
-            />
-            <p className="mt-1 text-muted">
-              {new Date(rec.createdAt).toLocaleString([], {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-              })}{' '}
-              · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)}
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Button onClick={() => nameRef.current?.select()}>Rename</Button>
-            <Button onClick={() => download(rec)}>Download</Button>
-          </div>
-        </div>
-      </Hero>
+    <AppFrame
+      title="Recording"
+      back={{ href: '/library', label: 'Library' }}
+      actions={
+        <>
+          <Button onClick={() => nameRef.current?.select()}>Rename</Button>
+          <Button onClick={() => download(rec)}>Download</Button>
+        </>
+      }
+    >
+      <div className="mb-5">
+        <input
+          ref={nameRef}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={async () => setName(await rename(rec, link, name))}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          maxLength={200}
+          aria-label="Recording name"
+          className="-mx-1 w-full rounded-md bg-transparent px-1 text-2xl font-bold tracking-[-0.04em] text-ellipsis sm:text-3xl"
+        />
+        <p className="mt-1 text-muted">
+          {new Date(rec.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}{' '}
+          · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)}
+        </p>
+      </div>
 
-      <section
-        aria-label="Player"
-        className="mx-auto flex max-w-[1248px] flex-wrap items-stretch gap-5 px-6 pt-8"
-      >
+      <section aria-label="Player" className="flex flex-wrap items-stretch gap-5">
         <Player
           playback={playback}
           blob={rec.blob}
@@ -141,11 +129,11 @@ function Recording({ rec }: { rec: StoredRecording }) {
         <ChapterCard markers={rec.markers} currentMs={playback.currentMs} onSeek={playback.seek} />
       </section>
 
-      <main className="mx-auto flex max-w-[1248px] flex-wrap items-start gap-5 px-6 pb-16 pt-5">
+      <div className="mt-5 flex flex-wrap items-start gap-5">
         <SharePanel rec={rec} />
         <OtherRecordings currentId={rec.id} />
-      </main>
-    </>
+      </div>
+    </AppFrame>
   );
 }
 
@@ -411,64 +399,54 @@ export function ExtensionRecordingPage({ id }: { id: string }) {
 
   const missing = ext.installed === false || (ext.installed && !rec && !ext.error);
   return (
-    <AppShell>
-      <Hero header={<AppHeader breadcrumb={rec?.name ?? 'Extension recording'} />}>
-        <div
-          id="main"
-          tabIndex={-1}
-          className="flex flex-wrap items-end justify-between gap-4 pb-1 pt-4 outline-none"
-        >
-          {rec ? (
-            <>
-              <div className="min-w-[min(100%,320px)] flex-1">
-                <h1 className="truncate text-2xl font-bold tracking-[-0.045em] sm:text-[40px]">
-                  {rec.name}
-                </h1>
-                <p className="mt-1 text-muted">
-                  {new Date(rec.createdAt).toLocaleString([], {
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })}{' '}
-                  · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)} · in the Chrome
-                  extension
-                </p>
-              </div>
-              {blob && (
-                <Button
-                  onClick={() =>
-                    downloadBlob(blob, `${safeFilename(rec.name)}.${extFor(rec.mime)}`)
-                  }
-                >
-                  Download
-                </Button>
-              )}
-            </>
-          ) : missing ? (
-            <div>
-              <h1 className="text-4xl font-bold">That recording isn&apos;t here</h1>
-              <p className="mt-3 max-w-xl text-muted">
-                {ext.installed === false
-                  ? 'It lives in the Cuecast Chrome extension, which isn’t installed in this browser. Open this link in the browser where you recorded it.'
-                  : 'The Cuecast extension in this browser doesn’t have it. It may have been deleted, or it was recorded in another browser.'}
-              </p>
-            </div>
-          ) : (
-            <div aria-busy="true" className="w-full">
-              <span className="sr-only" role="status">
-                Looking for the recording in the extension…
-              </span>
-              <Skeleton className="h-10 w-80" />
-              <Skeleton className="mt-3 h-4 w-56" />
-            </div>
-          )}
+    <AppFrame
+      title="Recording"
+      back={{ href: '/library', label: 'Library' }}
+      actions={
+        rec &&
+        blob && (
+          <Button
+            onClick={() => downloadBlob(blob, `${safeFilename(rec.name)}.${extFor(rec.mime)}`)}
+          >
+            Download
+          </Button>
+        )
+      }
+    >
+      {rec ? (
+        <div className="mb-5">
+          <h2 className="truncate text-2xl font-bold tracking-[-0.04em] sm:text-3xl">{rec.name}</h2>
+          <p className="mt-1 text-muted">
+            {new Date(rec.createdAt).toLocaleString([], {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            })}{' '}
+            · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)} · in the Chrome extension
+          </p>
         </div>
-      </Hero>
+      ) : missing ? (
+        <div>
+          <h2 className="text-2xl font-semibold tracking-[-0.02em]">
+            That recording isn&apos;t here
+          </h2>
+          <p className="mt-3 max-w-xl text-muted">
+            {ext.installed === false
+              ? 'It lives in the Cuecast Chrome extension, which isn’t installed in this browser. Open this link in the browser where you recorded it.'
+              : 'The Cuecast extension in this browser doesn’t have it. It may have been deleted, or it was recorded in another browser.'}
+          </p>
+        </div>
+      ) : (
+        <div aria-busy="true" className="w-full">
+          <span className="sr-only" role="status">
+            Looking for the recording in the extension…
+          </span>
+          <Skeleton className="h-10 w-80" />
+          <Skeleton className="mt-3 h-4 w-56" />
+        </div>
+      )}
 
       {rec && (
-        <section
-          aria-label="Player"
-          className="mx-auto flex max-w-[1248px] flex-wrap items-stretch gap-5 px-6 pb-16 pt-8"
-        >
+        <section aria-label="Player" className="flex flex-wrap items-stretch gap-5">
           {blob ? (
             <Player
               playback={playback}
@@ -502,10 +480,14 @@ export function ExtensionRecordingPage({ id }: { id: string }) {
             onSeek={playback.seek}
           />
           <p className="basis-full text-sm text-muted">
-            This video stays in the Cuecast extension. To share it or delete it, open the extension.
+            This video stays in the Cuecast extension. Share, rename or delete it from the{' '}
+            <Link href="/library" className="font-medium text-ink underline underline-offset-4">
+              library
+            </Link>
+            .
           </p>
         </section>
       )}
-    </AppShell>
+    </AppFrame>
   );
 }
