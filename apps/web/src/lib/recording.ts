@@ -249,8 +249,9 @@ const SOURCE_NAMES: Record<SourceName, string> = {
 /** Switches the microphone, camera or shared sound of the running recording. */
 export async function setSource(source: SourceName, on: boolean): Promise<boolean> {
   const adding = source === 'system' && snap.sources.system === null;
-  // Adding sound opens the share box, which Chrome shows on this tab: bring it forward.
-  if (adding) window.focus();
+  // Adding sound opens the share box, and the camera may need your OK: Chrome shows both on this
+  // tab, so bring it forward.
+  if (adding || (source === 'camera' && on)) window.focus();
   try {
     await recorder?.setSource(source, on);
     if (adding) set({ soundMissing: false });
