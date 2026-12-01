@@ -39,6 +39,8 @@ export interface ShareLinkDoc {
    */
   activeKey?: string | undefined;
   senderDeviceId: string;
+  /** Unset means `share`. A `device` link is only for the owner's own devices. */
+  kind?: 'share' | 'device' | undefined;
   allowDownload: boolean;
   keepSharing: boolean;
   expiresAt?: Date | undefined;
@@ -46,6 +48,23 @@ export interface ShareLinkDoc {
   viewCount: number;
   lastViewedAt?: Date | undefined;
   createdAt: Date;
+  updatedAt: Date;
+}
+
+/** What an account knows about a recording. Metadata and a small thumbnail, never the video. */
+export interface RecordingDoc {
+  _id: Types.ObjectId;
+  ownerId: Types.ObjectId;
+  recordingId: string;
+  name: string;
+  createdAt: number;
+  durationMs: number;
+  size: number;
+  mime: string;
+  thumbnail?: string | undefined;
+  /** Devices that hold the video. */
+  holders: { deviceId: string; kind: 'web' | 'extension' }[];
+  deleteRequested?: boolean | undefined;
   updatedAt: Date;
 }
 
@@ -135,6 +154,7 @@ const shareLinkSchema = new Schema<ShareLinkDoc>(
     localRecordingId: { type: String, required: true },
     activeKey: { type: String, unique: true, sparse: true },
     senderDeviceId: { type: String, required: true },
+    kind: { type: String, enum: ['share', 'device'] },
     allowDownload: { type: Boolean, default: true },
     keepSharing: { type: Boolean, default: true },
     // TTL with an offset: an expired link answers "expired" for 30 days, then disappears.
@@ -149,6 +169,36 @@ const shareLinkSchema = new Schema<ShareLinkDoc>(
 );
 shareLinkSchema.index({ ownerId: 1, createdAt: -1 });
 shareLinkSchema.index({ ownerId: 1, senderDeviceId: 1, localRecordingId: 1 });
+
+const recordingSchema = new Schema<RecordingDoc>(
+  {
+    ownerId: { type: Schema.Types.ObjectId, required: true },
+    recordingId: { type: String, required: true, maxlength: 64 },
+    name: { type: String, required: true, maxlength: 200 },
+    createdAt: { type: Number, required: true },
+    durationMs: { type: Number, required: true },
+    size: { type: Number, required: true },
+    mime: { type: String, required: true },
+    thumbnail: { type: String },
+    holders: {
+      type: [
+        new Schema(
+          {
+            deviceId: { type: String, required: true, maxlength: 64 },
+            kind: { type: String, required: true, enum: ['web', 'extension'] },
+          },
+          { _id: false, strict: 'throw' },
+        ),
+      ],
+      default: [],
+    },
+    deleteRequested: { type: Boolean },
+    updatedAt: { type: Date, required: true },
+  },
+  { collection: 'recordings', versionKey: false, strict: 'throw' },
+);
+recordingSchema.index({ ownerId: 1, recordingId: 1 }, { unique: true });
+recordingSchema.index({ ownerId: 1, createdAt: -1 });
 
 const viewEventSchema = new Schema<ViewEventDoc>(
   {
@@ -211,6 +261,7 @@ export interface Models {
   users: Model<UserDoc>;
   sessions: Model<SessionDoc>;
   shareLinks: Model<ShareLinkDoc>;
+  recordings: Model<RecordingDoc>;
   viewEvents: Model<ViewEventDoc>;
   devices: Model<DeviceDoc>;
   signals: Model<SignalDoc>;
@@ -237,6 +288,7 @@ export async function connectDatabase(url: string, dbName: string): Promise<Data
     users: conn.model<UserDoc>('User', userSchema),
     sessions: conn.model<SessionDoc>('Session', sessionSchema),
     shareLinks: conn.model<ShareLinkDoc>('ShareLink', shareLinkSchema),
+    recordings: conn.model<RecordingDoc>('Recording', recordingSchema),
     viewEvents: conn.model<ViewEventDoc>('ViewEvent', viewEventSchema),
     devices: conn.model<DeviceDoc>('Device', deviceSchema),
     signals: conn.model<SignalDoc>('Signal', signalSchema),

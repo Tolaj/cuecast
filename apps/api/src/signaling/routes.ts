@@ -22,7 +22,7 @@ import type { Types } from 'mongoose';
 import { z } from 'zod';
 import type { DeviceDoc, Models, SignalDoc } from '../db/mongo';
 import { findLinkBySlug, linkStatus, recordView } from '../db/repos';
-import { HttpError, limit, parse, requireUser, type Ctx } from '../http';
+import { HttpError, currentUserId, limit, parse, requireUser, type Ctx } from '../http';
 
 /** Senders repeat their presence call this often; a device counts as online a minute longer. */
 export const HEARTBEAT_SECONDS = 300;
@@ -236,6 +236,11 @@ export function signalingRoutes(app: FastifyInstance, ctx: Ctx): void {
       reply.header('cache-control', 'no-store');
       const link = await findLinkBySlug(ctx.m, slug);
       if (!link) return { ok: false, reason: 'not-found' };
+      // A device link is for the owner's own devices: anyone else is told it isn't there.
+      if (link.kind === 'device') {
+        const user = await currentUserId(ctx, req);
+        if (!user || !user.equals(link.ownerId)) return { ok: false, reason: 'not-found' };
+      }
       const status = linkStatus(link);
       if (status !== 'active') return { ok: false, reason: status };
 

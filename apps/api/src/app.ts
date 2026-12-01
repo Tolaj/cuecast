@@ -10,6 +10,7 @@ import { connectDatabase, type Database } from './db/mongo';
 import type { Env } from './env';
 import { HttpError, limit, sendError, type Ctx } from './http';
 import { linkRoutes } from './links/routes';
+import { recordingRoutes } from './recordings/routes';
 import { IceServerProvider } from './rtc/ice';
 import { createPushSender, type PushSender } from './signaling/push';
 import { signalingRoutes } from './signaling/routes';
@@ -127,6 +128,7 @@ export async function buildApp(env: Env, deps: Deps = {}): Promise<App> {
 
   authRoutes(app, ctx);
   linkRoutes(app, ctx);
+  recordingRoutes(app, ctx);
   signalingRoutes(app, ctx);
 
   // Production bundles replace CUECAST_STRIP_TEST_AUTH with "1", so this branch and the module it

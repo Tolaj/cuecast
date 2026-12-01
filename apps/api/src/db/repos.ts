@@ -1,6 +1,6 @@
 import { newSlug } from '@cuecast/protocol';
 import { Types } from 'mongoose';
-import type { Models, SessionDoc, ShareLinkDoc, UserDoc } from './mongo';
+import type { Models, RecordingDoc, SessionDoc, ShareLinkDoc, UserDoc } from './mongo';
 
 type ObjectId = Types.ObjectId;
 
@@ -44,6 +44,7 @@ export async function deleteUserCascade(m: Models, userId: ObjectId): Promise<st
   await Promise.all([
     m.viewEvents.deleteMany({ linkId: { $in: links.map((l) => l._id) } }),
     m.shareLinks.deleteMany({ ownerId: userId }),
+    m.recordings.deleteMany({ ownerId: userId }),
     m.sessions.deleteMany({ userId }),
     m.devices.deleteMany({ ownerId: userId }),
     m.signals.deleteMany({ ownerId: userId }),
@@ -99,6 +100,7 @@ export interface NewLink {
   thumbnail?: string | undefined;
   localRecordingId: string;
   senderDeviceId: string;
+  kind?: 'share' | 'device' | undefined;
   allowDownload: boolean;
   keepSharing: boolean;
   expiresAt?: Date | undefined;
@@ -108,8 +110,11 @@ export interface NewLink {
  * Re-sharing the same recording from the same device returns its existing active link,
  * refreshed with the latest metadata, instead of minting a new URL.
  */
-export const activeKeyFor = (l: Pick<NewLink, 'ownerId' | 'senderDeviceId' | 'localRecordingId'>) =>
-  `${l.ownerId.toHexString()}:${l.senderDeviceId}:${l.localRecordingId}`;
+export const activeKeyFor = (
+  l: Pick<NewLink, 'ownerId' | 'senderDeviceId' | 'localRecordingId' | 'kind'>,
+) =>
+  // A device link never takes the place of the link people share.
+  `${l.ownerId.toHexString()}:${l.senderDeviceId}:${l.localRecordingId}${l.kind === 'device' ? ':device' : ''}`;
 
 const isDuplicate = (e: unknown, field: string) =>
   (e as { code?: number }).code === 11000 &&
@@ -244,7 +249,8 @@ export async function recordView(
 ): Promise<void> {
   const link = await m.shareLinks
     .findOneAndUpdate(
-      { slug },
+      // Moving a video between your own devices isn't a view.
+      { slug, kind: { $ne: 'device' } },
       { $inc: { viewCount: 1 }, $set: { lastViewedAt: now } },
       { projection: { _id: 1 } },
     )
@@ -261,4 +267,111 @@ export async function recordView(
 
 function stripUndefined<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+}
+
+// ---------- Recording records ----------
+
+export interface RecordInput {
+  name: string;
+  createdAt: number;
+  durationMs: number;
+  size: number;
+  mime: string;
+  thumbnail?: string | undefined;
+}
+
+/** Adds a device to the recording's holders, creating the record if it is new. */
+export async function putRecord(
+  m: Models,
+  ownerId: ObjectId,
+  recordingId: string,
+  holder: { deviceId: string; kind: 'web' | 'extension' },
+  input: RecordInput,
+  now = new Date(),
+): Promise<RecordingDoc> {
+  const { thumbnail, ...rest } = input;
+  const update = (extra: object) =>
+    m.recordings
+      .findOneAndUpdate(
+        { ownerId, recordingId },
+        {
+          $set: { ...rest, ...(thumbnail ? { thumbnail } : {}), updatedAt: now },
+          ...extra,
+        },
+        { returnDocument: 'after' },
+      )
+      .lean<RecordingDoc>();
+  // Already known and held by this device: refresh the details only.
+  const same = await m.recordings
+    .findOne({ ownerId, recordingId, 'holders.deviceId': holder.deviceId }, { _id: 1 })
+    .lean();
+  if (same) return (await update({}))!;
+  // Known, held elsewhere: this device now holds a copy too.
+  const added = await update({ $push: { holders: holder } });
+  if (added) return added;
+  try {
+    const doc = await m.recordings.create({
+      ownerId,
+      recordingId,
+      ...rest,
+      ...(thumbnail ? { thumbnail } : {}),
+      holders: [holder],
+      updatedAt: now,
+    });
+    return doc.toObject();
+  } catch (e) {
+    // Two devices put it at once: the other one won, so add this one to its record.
+    if ((e as { code?: number }).code !== 11000) throw e;
+    return (await update({ $push: { holders: holder } }))!;
+  }
+}
+
+export function listRecords(m: Models, ownerId: ObjectId): Promise<RecordingDoc[]> {
+  return m.recordings.find({ ownerId }).sort({ createdAt: -1 }).limit(1000).lean<RecordingDoc[]>();
+}
+
+export function renameRecord(
+  m: Models,
+  ownerId: ObjectId,
+  recordingId: string,
+  name: string,
+  now = new Date(),
+): Promise<RecordingDoc | null> {
+  return m.recordings
+    .findOneAndUpdate(
+      { ownerId, recordingId },
+      { $set: { name, updatedAt: now } },
+      { returnDocument: 'after' },
+    )
+    .lean<RecordingDoc>();
+}
+
+/**
+ * A holder deleting its own copy leaves the record while other devices still hold the video. A
+ * device that doesn't hold it can only ask: the holders delete when they next sync.
+ */
+export async function removeRecord(
+  m: Models,
+  ownerId: ObjectId,
+  recordingId: string,
+  deviceId: string,
+  now = new Date(),
+): Promise<void> {
+  const doc = await m.recordings.findOne({ ownerId, recordingId }).lean<RecordingDoc>();
+  if (!doc) return;
+  if (!doc.holders.some((h) => h.deviceId === deviceId)) {
+    await m.recordings.updateOne(
+      { _id: doc._id },
+      { $set: { deleteRequested: true, updatedAt: now } },
+    );
+    return;
+  }
+  const left = await m.recordings
+    .findOneAndUpdate(
+      { _id: doc._id },
+      { $pull: { holders: { deviceId } }, $set: { updatedAt: now } },
+      { returnDocument: 'after' },
+    )
+    .lean<RecordingDoc>();
+  if (left && left.holders.length === 0) await m.recordings.deleteOne({ _id: left._id });
 }

@@ -38,6 +38,7 @@ function toLink(ctx: Ctx, l: ShareLinkDoc, online: boolean): Link {
     thumbnail: l.thumbnail ?? null,
     localRecordingId: l.localRecordingId,
     senderDeviceId: l.senderDeviceId,
+    kind: l.kind ?? 'share',
     allowDownload: l.allowDownload,
     keepSharing: l.keepSharing,
     status: linkStatus(l),
@@ -124,7 +125,7 @@ export function linkRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get('/links/:slug/public', async (req, reply) => {
     const { slug } = parse(slugParams, req.params);
     const l = await findLinkBySlug(ctx.m, slug);
-    if (!l) throw notFound();
+    if (!l || l.kind === 'device') throw notFound();
     const status = linkStatus(l);
     const body: PublicLink = {
       slug: l.slug,
@@ -149,7 +150,7 @@ export function linkRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get('/links/:slug/thumbnail.jpg', async (req, reply) => {
     const { slug } = parse(slugParams, req.params);
     const l = await findLinkBySlug(ctx.m, slug);
-    if (!l?.thumbnail || linkStatus(l) !== 'active') throw notFound();
+    if (!l?.thumbnail || l.kind === 'device' || linkStatus(l) !== 'active') throw notFound();
     const b64 = l.thumbnail.slice(l.thumbnail.indexOf(',') + 1);
     return reply
       .header('content-type', 'image/jpeg')
