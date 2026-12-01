@@ -267,25 +267,66 @@ test.describe('Chrome extension', () => {
 
       // Record: the controls float at once, then Chrome's picker chooses what to capture.
       await clickIcon();
+      // What to record with is chosen on the toolbar and remembered.
+      await bar.getByRole('button', { name: 'Choose microphone' }).click();
+      await page.getByRole('menuitemradio').filter({ hasText: 'Fake' }).first().click();
+      const mic = bar.getByRole('button', { name: 'Microphone', exact: true });
+      await expect(mic).toHaveAttribute('aria-pressed', 'true');
+      await bar.getByRole('button', { name: 'Camera', exact: true }).click();
+      // You see yourself on the page before recording.
+      const preview = page.getByRole('img', { name: 'Camera preview' });
+      await expect(preview).toHaveAttribute('data-picture', 'live');
+      const picture = () =>
+        preview.locator('canvas').evaluate((c: HTMLCanvasElement) => {
+          const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+          let sum = 0;
+          for (let i = 0; i < data.length; i += 4) sum = (sum + data[i + 1]! * (i + 1)) % 1_000_003;
+          return sum;
+        });
+      const first = await picture();
+      // It moves.
+      await expect.poll(picture).not.toBe(first);
+      await bar.getByRole('button', { name: 'Camera', exact: true }).click();
+      await expect(preview).toHaveCount(0);
+      await bar.getByRole('button', { name: 'Camera', exact: true }).click();
+      await expect(preview).toHaveAttribute('data-picture', 'live');
+      await bar.getByRole('button', { name: /^Video quality/ }).click();
+      const menuAudit = await new AxeBuilder({ page })
+        .include('[data-cuecast-toolbar]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze();
+      expect(menuAudit.violations.map((v) => v.id)).toEqual([]);
+      await page.getByRole('menuitemradio', { name: '720p' }).click();
+      await expect(bar.getByRole('button', { name: 'Video quality: 720p' })).toBeVisible();
       let floating = ctx.waitForEvent('page');
       await bar.getByRole('button', { name: 'Record' }).click();
       let pip = await floating;
       await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
       await expect(bar).toHaveCount(0);
-      // The floating window widens to the left when pointed at, and narrows again.
+      // Recording draws the camera into the video, so the page's preview goes.
+      await expect(preview).toHaveCount(0);
+      // The floating window grows a second row upwards when pointed at, and shrinks again.
       const bounds = () =>
         ext.evaluate(async () => {
           const win = (await chrome.windows.getAll()).find((w) => w.alwaysOnTop);
-          return win ? { width: win.width!, right: win.left! + win.width! } : null;
+          return win ? { height: win.height!, bottom: win.top! + win.height! } : null;
         });
-      await expect.poll(async () => (await bounds())?.width).toBe(240);
-      const { right } = (await bounds())!;
+      await expect.poll(async () => (await bounds())?.height).toBeGreaterThan(0);
+      const closed = (await bounds())!;
       const controls = pip.getByRole('region', { name: 'Recording controls' });
       await controls.hover();
-      await expect.poll(bounds).toEqual({ width: 320, right });
+      await expect.poll(bounds).toEqual({ height: closed.height + 48, bottom: closed.bottom });
       await pip.mouse.move(-10, -10);
-      await expect.poll(bounds).toEqual({ width: 240, right });
+      await expect.poll(bounds).toEqual(closed);
       await controls.hover();
+      for (const name of ['Microphone', 'Camera']) {
+        const toggle = pip.getByRole('button', { name, exact: true });
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      }
       await pip.getByRole('button', { name: 'Add marker' }).click();
       await pip.getByRole('button', { name: 'Pause' }).click();
       await expect(pip.getByRole('button', { name: 'Resume' })).toBeVisible();

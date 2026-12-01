@@ -106,7 +106,9 @@ test('starting a recording floats the controls above other windows', async ({ br
   const app = await ctx.newPage();
   await app.goto('/library');
   // The fake microphone beeps, so the sound indicator has something to show.
-  await app.getByRole('switch', { name: 'Microphone' }).click();
+  await app.getByRole('button', { name: /^Mic / }).click();
+  await app.getByRole('menuitemradio').filter({ hasText: 'Fake' }).first().click();
+  await expect(app.getByRole('button', { name: /^Mic .*Fake/ })).toBeVisible();
   const opened = ctx.waitForEvent('page');
   await app.getByRole('button', { name: 'Start recording' }).click();
   const pip = await opened;
@@ -118,11 +120,81 @@ test('starting a recording floats the controls above other windows', async ({ br
       .evaluateAll((bars) => Math.max(...bars.map((b) => b.getBoundingClientRect().height)));
   await expect.poll(loudest).toBeGreaterThan(4);
   await expect(app.getByRole('button', { name: 'Stop floating' })).toBeVisible();
-  // The buttons move as the widget opens, so point at it before aiming at one.
-  const controls = pip.getByRole('region', { name: 'Recording controls' });
-  await controls.hover();
-  await expect(controls).toHaveAttribute('data-open', 'true');
+  // This window can't be resized by pointing at it, so it shows both rows from the start.
+  const mic = pip.getByRole('button', { name: 'Microphone', exact: true });
+  await expect(mic).toHaveAttribute('aria-pressed', 'true');
+  const sound = pip.getByRole('button', { name: 'Tab and system sound' });
+  await mic.click();
+  await sound.click();
+  await expect(mic).toHaveAttribute('aria-pressed', 'false');
+  await expect(sound).toHaveAttribute('aria-pressed', 'false');
+  // With both muted, the indicator falls silent.
+  await expect.poll(loudest, { timeout: 15_000 }).toBeLessThan(4);
+  await mic.click();
+  await expect.poll(loudest).toBeGreaterThan(4);
   await pip.getByRole('button', { name: 'Stop and save' }).click();
   await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
   await expect.poll(() => pip.isClosed()).toBe(true);
+});
+
+test('records at the chosen quality, with the camera drawn in a corner', async ({ browser }) => {
+  // Bigger than 720p, so the limit has something to do.
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const target = await ctx.newPage();
+  await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+  const app = await ctx.newPage();
+  await app.goto('/library');
+  await app.getByRole('button', { name: /^Quality/ }).click();
+  await app.getByRole('menuitemradio', { name: '720p' }).click();
+  await app.getByRole('switch', { name: 'Camera' }).click();
+  // The choices are remembered.
+  await app.reload();
+  await expect(app.getByRole('button', { name: 'Quality 720p' })).toBeVisible();
+  await expect(app.getByRole('switch', { name: 'Camera' })).toBeChecked();
+
+  await app.getByRole('button', { name: 'Start recording' }).click();
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
+  // The camera can leave and come back while recording.
+  await app.getByRole('button', { name: 'Turn camera off' }).click();
+  await app.getByRole('button', { name: 'Turn camera on' }).click();
+  await expect(app.getByRole('button', { name: 'Turn camera off' })).toBeVisible();
+  await app.waitForTimeout(3000);
+  await app.getByRole('button', { name: 'Stop and save' }).click();
+  await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
+
+  await app
+    .getByRole('link', { name: /^Play Recording / })
+    .first()
+    .click();
+  const video = app.locator('video');
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1);
+  const picture = await video.evaluate(async (v: HTMLVideoElement) => {
+    await new Promise<void>((done) => {
+      v.onseeked = () => done();
+      v.currentTime = 2;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = v.videoWidth;
+    canvas.height = v.videoHeight;
+    const g = canvas.getContext('2d')!;
+    g.drawImage(v, 0, 0);
+    const brightness = (x: number, y: number) => {
+      const [r, gr, b] = g.getImageData(x, y, 1, 1).data;
+      return (r! + gr! + b!) / 3;
+    };
+    const short = Math.min(v.videoWidth, v.videoHeight);
+    const middle = Math.round(short * (0.03 + 0.12));
+    return {
+      width: v.videoWidth,
+      height: v.videoHeight,
+      // The centre of the camera circle, and the same spot on the other side of the white page.
+      circle: brightness(middle, v.videoHeight - middle),
+      page: brightness(v.videoWidth - middle, v.videoHeight - middle),
+    };
+  });
+  expect(picture.height).toBeLessThanOrEqual(720);
+  expect(picture.width).toBeLessThanOrEqual(1280);
+  expect(picture.page).toBeGreaterThan(230);
+  expect(picture.circle).toBeLessThan(215);
+  await ctx.close();
 });
