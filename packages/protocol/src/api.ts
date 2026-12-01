@@ -71,6 +71,13 @@ export type UpdateLink = z.infer<typeof updateLinkSchema>;
 
 export const linkStatusSchema = z.enum(['active', 'revoked', 'expired']);
 
+/**
+ * `share` links are the ones people hand out. A `device` link is made when your own other device
+ * asks for a video: only you can join it, and it never shows in the library or counts a view.
+ */
+export const linkKindSchema = z.enum(['share', 'device']);
+export type LinkKind = z.infer<typeof linkKindSchema>;
+
 /** A link as its owner sees it in the dashboard. */
 export const linkSchema = z.object({
   slug: slugSchema,
@@ -82,6 +89,7 @@ export const linkSchema = z.object({
   thumbnail: z.string().nullable(),
   localRecordingId: z.string(),
   senderDeviceId: z.string(),
+  kind: linkKindSchema.default('share'),
   allowDownload: z.boolean(),
   keepSharing: z.boolean(),
   status: linkStatusSchema,
@@ -112,3 +120,55 @@ export type PublicLink = z.infer<typeof publicLinkSchema>;
 
 export const apiErrorSchema = z.object({ error: z.string(), message: z.string() });
 export type ApiError = z.infer<typeof apiErrorSchema>;
+
+// ---------- Recording records ----------
+
+/** A record is what the account knows about a recording. The video itself stays on the devices. */
+export const holderKindSchema = z.enum(['web', 'extension']);
+export type HolderKind = z.infer<typeof holderKindSchema>;
+
+export const putRecordSchema = z.object({
+  /** The device that holds the video, and what kind of device it is. */
+  deviceId: opaqueIdSchema,
+  kind: holderKindSchema,
+  name: z.string().trim().min(1).max(200),
+  createdAt: z.number().int().nonnegative(),
+  durationMs: z
+    .number()
+    .nonnegative()
+    .max(24 * 3600 * 1000),
+  size: z.number().int().nonnegative(),
+  mime: z.string().min(1).max(100),
+  thumbnail: thumbnailSchema.optional(),
+});
+export type PutRecord = z.input<typeof putRecordSchema>;
+
+export const renameRecordSchema = z.object({ name: z.string().trim().min(1).max(200) });
+
+export const recordIdParamsSchema = z.object({ id: opaqueIdSchema });
+export const recordDeviceQuerySchema = z.object({ deviceId: opaqueIdSchema });
+
+export const recordSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  createdAt: z.number(),
+  durationMs: z.number(),
+  size: z.number(),
+  mime: z.string(),
+  thumbnail: z.string().nullable(),
+  /** Devices that hold the video, and whether each checked in recently. */
+  holders: z.array(z.object({ deviceId: z.string(), kind: holderKindSchema, online: z.boolean() })),
+  /** Another device asked for this recording to be deleted: its holders do that when they sync. */
+  deleteRequested: z.boolean(),
+  updatedAt: z.string(),
+});
+export type RecordingRecord = z.infer<typeof recordSchema>;
+
+/** A device asks to get a video: the answer names the link to join and who is sending. */
+export const fetchRecordBodySchema = z.object({ deviceId: opaqueIdSchema });
+export const fetchRecordResponseSchema = z.object({
+  slug: slugSchema,
+  senderDeviceId: z.string(),
+  online: z.boolean(),
+});
+export type FetchRecordResponse = z.infer<typeof fetchRecordResponseSchema>;
