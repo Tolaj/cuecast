@@ -57,6 +57,8 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   const [state, setState] = useState<ExtState | null>(null);
   const port = useRef<chrome.runtime.Port | null>(null);
   const float = useRef<Window | null>(null);
+  /** Where the floating window's widget goes. */
+  const mount = useRef<HTMLElement | null>(null);
   const started = useRef(false);
   /** The recording that is starting was meant to have the screen's sound. */
   const wantsSound = useRef(false);
@@ -243,7 +245,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
         })
         .catch(() => null)) ?? null;
     if (win) {
-      dress(win);
+      mount.current = dress(win);
       win.addEventListener('pagehide', () => {
         if (float.current !== win) return;
         float.current = null;
@@ -309,7 +311,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
             }}
             className="h-screen"
           />,
-          pip.document.body,
+          mount.current!,
         )
       : null;
   }

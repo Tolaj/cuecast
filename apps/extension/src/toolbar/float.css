@@ -5,10 +5,11 @@
 @source '../../../../packages/ui/src/recorder-widget.tsx';
 @source './Toolbar.tsx';
 
-:root {
+:root,
+:host {
   --font-geist: 'Cuecast Geist';
   --font-geist-mono: 'Cuecast Geist Mono';
 }
-body {
+:host {
   font-family: var(--font-sans);
 }
