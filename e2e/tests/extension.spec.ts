@@ -21,9 +21,15 @@ const jsonOf = <T>(r: ToolResult): T =>
   JSON.parse(textOf(r).split('\n\n').slice(1).join('\n\n')) as T;
 
 /** Chromium with the unpacked extension. Extensions need a persistent profile. */
-async function launchWithExtension(
-  opts: { viewport?: null; deviceScaleFactor?: undefined } = {},
-): Promise<BrowserContext> {
+async function launchWithExtension({
+  allowDevices = true,
+  ...opts
+}: {
+  viewport?: null;
+  deviceScaleFactor?: undefined;
+  /** False: Chrome hasn't allowed the camera or microphone, as on a first visit. */
+  allowDevices?: boolean;
+} = {}): Promise<BrowserContext> {
   const profile = await mkdtemp(join(tmpdir(), 'cuecast-ext-profile-'));
   const ctx = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
@@ -32,7 +38,7 @@ async function launchWithExtension(
     args: [
       `--disable-extensions-except=${EXT_DIR}`,
       `--load-extension=${EXT_DIR}`,
-      '--use-fake-ui-for-media-stream',
+      ...(allowDevices ? ['--use-fake-ui-for-media-stream'] : []),
       '--use-fake-device-for-media-stream',
       `--auto-select-tab-capture-source-by-title=${CAPTURE_TARGET_TITLE}`,
       '--enable-usermedia-screen-capturing',
@@ -358,6 +364,49 @@ test.describe('Chrome extension', () => {
       expect(await state()).toBe('recording');
       await send(ext, { target: 'offscreen', type: 'rec.discard' });
       await expect.poll(controlsOpen).toBe(false);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('a camera that was never allowed is left out, without asking again', async () => {
+    const ctx = await launchWithExtension({ allowDevices: false });
+    try {
+      const ext = await extensionPage(ctx);
+      const target = await ctx.newPage();
+      await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+      const page = await ctx.newPage();
+      await page.goto(`${test.info().project.use.baseURL}/terms`);
+      const tabId = await ext.evaluate(
+        async () => (await chrome.tabs.query({ url: 'http://localhost/*' }))[0]!.id!,
+      );
+      await send(ext, { target: 'background', type: 'e2e.toolbar', tabId });
+      const bar = page.getByRole('toolbar', { name: 'Cuecast' });
+      const camera = bar.getByRole('button', { name: 'Camera', exact: true });
+
+      // Ask for the camera, then close the window without allowing it.
+      const asking = ctx.waitForEvent('page');
+      await camera.click();
+      await (await asking).close();
+      await expect(camera).toHaveAttribute('aria-pressed', 'false');
+
+      // Record goes ahead without it.
+      const windows: string[] = [];
+      ctx.on('page', (p) => windows.push(p.url()));
+      const floating = ctx.waitForEvent('page');
+      await bar.getByRole('button', { name: 'Record' }).click();
+      await floating;
+      await expect
+        .poll(async () => {
+          const s = await send<{ recording: string; sources: { camera: boolean | null } }>(ext, {
+            target: 'offscreen',
+            type: 'state',
+          });
+          return [s.recording, s.sources.camera];
+        })
+        .toEqual(['recording', null]);
+      expect(windows.filter((url) => url.includes('permission.html'))).toEqual([]);
+      await send(ext, { target: 'offscreen', type: 'rec.discard' });
     } finally {
       await ctx.close();
     }
