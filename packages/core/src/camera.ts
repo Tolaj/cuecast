@@ -1,7 +1,8 @@
 /**
  * Draws the camera as a circle in the bottom left corner of the captured picture. It works frame
  * by frame on Chrome's insertable streams, so it keeps running while its page is in the
- * background, where timers and animation frames are slowed.
+ * background, where timers and animation frames are slowed. Every recording passes through it, so
+ * the camera can join at any moment; without a camera, frames go through untouched.
  */
 
 interface TrackProcessorClass {
@@ -83,6 +84,7 @@ export class CameraComposite {
   private screen: VideoFrame | null = null;
   private face: VideoFrame | null = null;
   private lastDrawn = 0;
+  private waiting = false;
   private closed = false;
 
   constructor(
@@ -165,8 +167,28 @@ export class CameraComposite {
     if (this.closed || !screen) return;
     const now = performance.now();
     if (paced && now - this.lastDrawn < 1000 / this.frameRate - 4) return;
-    // The encoder is behind: skip this frame rather than queue it.
-    if ((this.writer.desiredSize ?? 1) <= 0) return;
+    // The encoder is behind: don't queue frames. Draw the latest one when it catches up, since a
+    // still screen may not send another.
+    if ((this.writer.desiredSize ?? 1) <= 0) {
+      if (!this.waiting) {
+        this.waiting = true;
+        void this.writer.ready.then(
+          () => {
+            this.waiting = false;
+            this.draw(false);
+          },
+          () => {},
+        );
+      }
+      return;
+    }
+    const timestamp = Math.round(now * 1000);
+    if (!this.face) {
+      // Nothing to draw over it: pass the picture on as it is, at full quality.
+      this.lastDrawn = now;
+      this.write(new VideoFrame(screen, { timestamp }));
+      return;
+    }
     // Encoders want even sizes.
     const width = screen.displayWidth & ~1;
     const height = screen.displayHeight & ~1;
@@ -177,12 +199,13 @@ export class CameraComposite {
     const g = this.canvas.getContext('2d');
     if (!g) return;
     g.drawImage(screen, 0, 0, width, height);
-    if (this.face) {
-      const { x, y, size } = bubbleRect(width, height);
-      drawFace(g, this.face, x, y, size);
-    }
+    const { x, y, size } = bubbleRect(width, height);
+    drawFace(g, this.face, x, y, size);
     this.lastDrawn = now;
-    const frame = new VideoFrame(this.canvas, { timestamp: Math.round(now * 1000) });
+    this.write(new VideoFrame(this.canvas, { timestamp }));
+  }
+
+  private write(frame: VideoFrame): void {
     void this.writer.write(frame).catch(() => frame.close());
   }
 }

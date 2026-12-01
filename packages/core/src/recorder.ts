@@ -242,13 +242,13 @@ export class ScreenRecorder {
 
     const video = display.getVideoTracks()[0];
     this.cameraBlocked = false;
-    this.composite = null;
-    if (opts.camera && video) {
+    // Set up for every recording where it can be: the camera may be switched on later.
+    this.composite =
+      video && isCameraSupported() ? new CameraComposite(video, quality.frameRate) : null;
+    if (opts.camera) {
       try {
-        if (!isCameraSupported()) throw new Error('No camera support');
-        const camera = await openCamera();
-        this.composite = new CameraComposite(video, quality.frameRate);
-        this.composite.setCamera(camera);
+        if (!this.composite) throw new Error('No camera support');
+        this.composite.setCamera(await openCamera());
       } catch {
         this.cameraBlocked = true;
       }
