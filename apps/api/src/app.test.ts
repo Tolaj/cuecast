@@ -509,7 +509,7 @@ describe('signaling over HTTP', () => {
 
 describe('recording records', () => {
   const send = (
-    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    method: 'POST' | 'PATCH' | 'DELETE',
     url: string,
     payload?: object,
     cookie?: string,
@@ -538,7 +538,7 @@ describe('recording records', () => {
     expect((await get('/recordings')).statusCode).toBe(401);
     const { cookie: a } = await login('rita');
     const { cookie: b } = await login('sam');
-    expect((await send('PUT', '/recordings/r-1', record(), a)).statusCode).toBe(200);
+    expect((await send('POST', '/recordings/r-1', record(), a)).statusCode).toBe(200);
     expect((await get('/recordings', a)).json().recordings).toHaveLength(1);
     expect((await get('/recordings', b)).json().recordings).toEqual([]);
     expect((await send('PATCH', '/recordings/r-1', { name: 'Mine' }, b)).statusCode).toBe(404);
@@ -546,10 +546,10 @@ describe('recording records', () => {
 
   it('stores one record per recording and lists every device that holds it', async () => {
     const { cookie } = await login('tess');
-    await send('PUT', '/recordings/r-2', record(), cookie);
-    await send('PUT', '/recordings/r-2', record({ name: 'Renamed here' }), cookie);
+    await send('POST', '/recordings/r-2', record(), cookie);
+    await send('POST', '/recordings/r-2', record({ name: 'Renamed here' }), cookie);
     const copy = await send(
-      'PUT',
+      'POST',
       '/recordings/r-2',
       record({ deviceId: 'ext-1', kind: 'extension' }),
       cookie,
@@ -569,16 +569,16 @@ describe('recording records', () => {
 
   it('validates input', async () => {
     const { cookie } = await login('uma');
-    expect((await send('PUT', '/recordings/r-3', record({ name: '' }), cookie)).statusCode).toBe(
+    expect((await send('POST', '/recordings/r-3', record({ name: '' }), cookie)).statusCode).toBe(
       400,
     );
     expect(
-      (await send('PUT', '/recordings/r-3', record({ kind: 'phone' }), cookie)).statusCode,
+      (await send('POST', '/recordings/r-3', record({ kind: 'phone' }), cookie)).statusCode,
     ).toBe(400);
     expect(
       (
         await send(
-          'PUT',
+          'POST',
           '/recordings/r-3',
           record({ thumbnail: 'data:text/html;base64,AAAA' }),
           cookie,
@@ -589,8 +589,8 @@ describe('recording records', () => {
 
   it('deleting from a holder removes it, from another device only asks', async () => {
     const { cookie } = await login('vic');
-    await send('PUT', '/recordings/r-4', record(), cookie);
-    await send('PUT', '/recordings/r-4', record({ deviceId: 'ext-1', kind: 'extension' }), cookie);
+    await send('POST', '/recordings/r-4', record(), cookie);
+    await send('POST', '/recordings/r-4', record({ deviceId: 'ext-1', kind: 'extension' }), cookie);
     // A device that doesn't hold the video can only ask.
     await send('DELETE', '/recordings/r-4?deviceId=phone-1', undefined, cookie);
     const asked = (await get('/recordings', cookie)).json().recordings[0];
@@ -606,7 +606,7 @@ describe('recording records', () => {
   it('makes a private link for another device, and only its owner can join it', async () => {
     const { cookie } = await login('wes');
     const { cookie: other } = await login('xia');
-    await send('PUT', '/recordings/r-5', record(), cookie);
+    await send('POST', '/recordings/r-5', record(), cookie);
     // The only holder is the asking device: nothing to fetch from.
     expect(
       (await send('POST', '/recordings/r-5/fetch', { deviceId: 'web-1' }, cookie)).statusCode,
@@ -635,6 +635,9 @@ describe('recording records', () => {
     expect((await get(`/links/${slug}/thumbnail.jpg`)).statusCode).toBe(404);
     const joined = (await send('POST', '/signal/join', { slug }, cookie)).json();
     expect(joined).toMatchObject({ ok: true, senderOnline: true });
+    // The holder's inbox lists it even before the device has heard of the link.
+    const inbox = (await get('/signal/inbox?deviceId=web-1&slugs=', cookie)).json();
+    expect(inbox.sessions).toEqual([{ id: joined.sessionId, slug }]);
 
     // It is a link for the owner's devices to host, but marked so the library can leave it out.
     const links = (await get('/links', cookie)).json().links;
@@ -650,7 +653,7 @@ describe('recording records', () => {
     const shared = (
       await createLink(cookie, { localRecordingId: 'r-6', senderDeviceId: 'web-1' })
     ).json();
-    await send('PUT', '/recordings/r-6', record(), cookie);
+    await send('POST', '/recordings/r-6', record(), cookie);
     const { slug } = (
       await send('POST', '/recordings/r-6/fetch', { deviceId: 'ext-2' }, cookie)
     ).json();
@@ -665,7 +668,7 @@ describe('recording records', () => {
 
   it('removes records with the account', async () => {
     const { cookie } = await login('zoe');
-    await send('PUT', '/recordings/r-7', record(), cookie);
+    await send('POST', '/recordings/r-7', record(), cookie);
     expect((await send('DELETE', '/me', undefined, cookie)).statusCode).toBe(204);
     expect(await db.m.recordings.countDocuments({ recordingId: 'r-7' })).toBe(0);
   });

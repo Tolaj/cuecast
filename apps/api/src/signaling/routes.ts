@@ -157,10 +157,16 @@ export function signalingRoutes(app: FastifyInstance, ctx: Ctx): void {
       { $set: { lastSeenAt: new Date(), updatedAt: new Date() } },
       { upsert: true },
     );
+    // Private links for the owner's other devices asking for a video come too, even before this
+    // device has heard of them.
+    const asked = await ctx.m.shareLinks
+      .find({ ownerId, senderDeviceId: deviceId, kind: 'device' }, { slug: 1 })
+      .lean<{ slug: string }[]>();
+    const wanted = [...slugs, ...asked.map((l) => l.slug)];
     const sessions = await waitFor(wait, tick * 2, async () => {
       const found = await ctx.m.signals
         .find(
-          { _id: { $nin: skip }, ownerId, deviceId, state: 'waiting', slug: { $in: slugs } },
+          { _id: { $nin: skip }, ownerId, deviceId, state: 'waiting', slug: { $in: wanted } },
           { _id: 1, slug: 1 },
         )
         .sort({ createdAt: 1 })
@@ -282,7 +288,9 @@ export function signalingRoutes(app: FastifyInstance, ctx: Ctx): void {
           await ctx.m.devices.updateOne({ _id: device._id }, { $unset: { push: '' } });
         }
       }
-      return { ok: true, sessionId: id, key, senderOnline: isOnline(device) };
+      // A device that stands by for your other devices is online but isn't serving a link whose
+      // sharing was turned off, so a viewer of that link should expect to wait.
+      return { ok: true, sessionId: id, key, senderOnline: isOnline(device) && link.keepSharing };
     },
   );
 

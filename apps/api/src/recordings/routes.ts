@@ -47,7 +47,7 @@ export function recordingRoutes(app: FastifyInstance, ctx: Ctx): void {
     return { recordings: records.map((r) => toRecord(r, online)) };
   });
 
-  app.put('/recordings/:id', limit(ctx.env.RATE_LIMIT_LINKS_PER_MINUTE * 4), async (req) => {
+  app.post('/recordings/:id', limit(ctx.env.RATE_LIMIT_LINKS_PER_MINUTE * 4), async (req) => {
     const ownerId = await requireUser(ctx, req);
     const { id } = parse(recordIdParamsSchema, req.params);
     const { deviceId, kind, ...input } = parse(putRecordSchema, req.body);
