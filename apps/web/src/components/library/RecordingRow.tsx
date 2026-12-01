@@ -89,14 +89,13 @@ export function RecordingRow({
       {thumb && !ended && <img src={thumb} alt="" className="h-full w-full object-cover" />}
       <span
         aria-hidden="true"
-        className="absolute bottom-1.5 right-2 font-mono text-[11px] text-white drop-shadow"
+        className="absolute bottom-2.5 right-2.5 rounded-full bg-black/45 px-3 py-1 font-mono text-[13px] text-white backdrop-blur-sm"
       >
         {formatDuration(row.durationMs)}
       </span>
     </>
   );
-  const frame =
-    'relative block h-[63px] w-28 shrink-0 overflow-hidden rounded-xl thumb-placeholder';
+  const frame = 'relative block aspect-[16/10] overflow-hidden rounded-[22px] thumb-placeholder';
 
   const saveName = async () => {
     const next = name.trim() || 'Untitled';
@@ -145,7 +144,7 @@ export function RecordingRow({
   let primary: React.ReactNode;
   if (ended) {
     primary = (
-      <Button size="sm" variant="danger" onClick={() => confirmDeleteLink(link.slug)}>
+      <Button variant="danger" className="h-10 flex-1" onClick={() => confirmDeleteLink(link.slug)}>
         Delete
       </Button>
     );
@@ -156,41 +155,40 @@ export function RecordingRow({
         Math.round((transfer.received / Math.max(1, transfer.total)) * 100),
       );
       primary = (
-        <Button size="sm" className="min-w-24" onClick={() => cancelGetVideo(row.id)}>
+        <Button className="h-10 flex-1" onClick={() => cancelGetVideo(row.id)}>
           {pct}% · Cancel
         </Button>
       );
     } else if (transfer?.kind === 'asking' || transfer?.kind === 'waiting') {
       primary = (
-        <Button size="sm" className="min-w-24" onClick={() => cancelGetVideo(row.id)}>
+        <Button className="h-10 flex-1" onClick={() => cancelGetVideo(row.id)}>
           Waiting · Cancel
         </Button>
       );
     } else {
       primary = (
-        <Button size="sm" variant="ink" className="min-w-24" onClick={() => void getVideo(record)}>
+        <Button variant="ink" className="h-10 flex-1" onClick={() => void getVideo(record)}>
           {transfer?.kind === 'failed' ? 'Try again' : 'Get video'}
         </Button>
       );
     }
   } else if (where === 'gone') {
     primary = (
-      <Button size="sm" className="min-w-24" onClick={() => void report(askToDelete(row.id))}>
+      <Button className="h-10 flex-1" onClick={() => void report(askToDelete(row.id))}>
         Remove
       </Button>
     );
   } else if (link) {
     primary = (
-      <Button size="sm" className="min-w-24" onClick={() => void copyLink(link.url)}>
+      <Button className="h-10 flex-1" onClick={() => void copyLink(link.url)}>
         Copy link
       </Button>
     );
   } else if (where === 'extension') {
     primary = (
       <Button
-        size="sm"
         variant="ink"
-        className="min-w-24"
+        className="h-10 flex-1"
         disabled={busy}
         onClick={() => void shareFromExtension()}
       >
@@ -199,7 +197,7 @@ export function RecordingRow({
     );
   } else if (rec) {
     primary = (
-      <Button size="sm" variant="ink" className="min-w-24" onClick={onShare}>
+      <Button variant="ink" className="h-10 flex-1" onClick={onShare}>
         {session.status === 'signed-in' ? 'Share' : 'Share…'}
       </Button>
     );
@@ -222,52 +220,69 @@ export function RecordingRow({
       <span className="text-warn"> · Recorded in another browser</span>
     ) : null;
 
+  const chip =
+    where === 'elsewhere' || where === 'gone' ? null : (
+      <span
+        className={cx(
+          'absolute left-2.5 top-2.5 rounded-full px-3 py-1 text-xs font-semibold',
+          online
+            ? 'bg-ink text-bg'
+            : ended
+              ? 'bg-danger text-white'
+              : 'bg-black/45 text-white backdrop-blur-sm',
+        )}
+      >
+        {state}
+      </span>
+    );
+
   return (
     <article
-      className={cx(open && 'bg-raised/40')}
+      className="flex flex-col rounded-[28px] bg-surface p-3"
       data-testid={where === 'link' ? 'link-row' : 'recording-card'}
       data-id={where === 'link' ? undefined : row.id}
       data-slug={link?.slug}
       data-where={where}
     >
-      <div className="flex flex-wrap items-center gap-4 p-3.5">
+      <div className={frame}>
         {playHref ? (
           <Link
             href={playHref}
             aria-label={`Play ${row.name}, ${formatDuration(row.durationMs)}${markers ? `, ${markers} marker${markers === 1 ? '' : 's'}` : ''}`}
-            className={cx(frame, 'group')}
+            className="group absolute inset-0"
           >
             {picture}
             <span
               aria-hidden="true"
-              className="absolute inset-0 grid place-items-center bg-black/30 text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100"
+              className="absolute inset-0 grid place-items-center bg-black/25 text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100"
             >
-              <PlayIcon width={20} height={20} fill="currentColor" />
+              <PlayIcon width={28} height={28} fill="currentColor" />
             </span>
           </Link>
         ) : (
-          <span className={frame}>{picture}</span>
+          picture
         )}
+        {chip}
+      </div>
 
-        <div className="min-w-0 flex-[1_1_180px] sm:flex-[1_1_240px]">
-          {where === 'link' || where === 'gone' ? (
-            <p
-              className={cx('truncate text-base font-semibold', ended && 'text-faint line-through')}
-            >
-              {title}
-            </p>
-          ) : (
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onBlur={() => void saveName()}
-              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-              maxLength={200}
-              aria-label="Recording name"
-              className="-mx-1 w-full rounded-md bg-transparent px-1 text-base font-semibold text-ellipsis"
-            />
-          )}
-          <p className="text-[13px] text-faint">
+      <div className="min-w-0 px-2 pt-3">
+        {where === 'link' || where === 'gone' ? (
+          <p className={cx('truncate text-lg font-semibold', ended && 'text-faint line-through')}>
+            {title}
+          </p>
+        ) : (
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => void saveName()}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            maxLength={200}
+            aria-label="Recording name"
+            className="-mx-1 w-full rounded-md bg-transparent px-1 text-lg font-semibold tracking-[-0.02em] text-ellipsis"
+          />
+        )}
+        <p className="mt-0.5 flex items-baseline justify-between gap-3 text-[13px] text-faint">
+          <span className="min-w-0">
             {shortDate(row.createdAt)} · {formatBytes(row.size)}
             {markers > 0 && (
               <>
@@ -276,46 +291,43 @@ export function RecordingRow({
               </>
             )}
             {note}
+          </span>
+          {link && (
+            <span className="shrink-0 tabular-nums">
+              {link.viewCount} view{link.viewCount === 1 ? '' : 's'}
+            </span>
+          )}
+        </p>
+        {transfer?.kind === 'failed' && <p className="text-[13px] text-warn">{transfer.message}</p>}
+        {transfer?.kind === 'waiting' && !transfer.online && (
+          <p className="text-[13px] text-warn">
+            That device is offline. It will start when it comes back.
           </p>
-          {transfer?.kind === 'failed' && (
-            <p className="text-[13px] text-warn">{transfer.message}</p>
-          )}
-          {transfer?.kind === 'waiting' && !transfer.online && (
-            <p className="text-[13px] text-warn">
-              That device is offline. It will start when it comes back.
-            </p>
-          )}
-        </div>
-
-        <div className="flex w-full items-center gap-4 sm:w-auto">
-          <span className={cx('w-16 text-[13px] font-semibold', online ? 'text-ok' : 'text-faint')}>
-            {where === 'elsewhere' || where === 'gone' ? '' : state}
-          </span>
-          <span className="mr-auto w-20 text-[13px] tabular-nums text-faint sm:mr-0">
-            {link ? `${link.viewCount} view${link.viewCount === 1 ? '' : 's'}` : ''}
-          </span>
-          {primary}
-          {!ended && (
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-controls={panelId}
-              aria-label={`More for ${title}`}
-              onClick={onToggle}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line hover:bg-raised"
-            >
-              <MoreIcon width={20} height={20} />
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
-      {error && <p className="px-5 pb-3 text-[13px] text-warn">{error}</p>}
+      <div className="mt-3 flex items-center gap-2 px-1 pb-1">
+        {primary}
+        {!ended && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={panelId}
+            aria-label={`More for ${title}`}
+            onClick={onToggle}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-raised hover:bg-line"
+          >
+            <MoreIcon width={20} height={20} />
+          </button>
+        )}
+      </div>
+
+      {error && <p className="px-2 pb-2 text-[13px] text-warn">{error}</p>}
 
       {open && !ended && (
         <div
           id={panelId}
-          className="flex flex-wrap items-center gap-x-7 gap-y-3 border-t border-line bg-raised/60 px-5 py-4 text-sm"
+          className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[22px] bg-raised p-4 text-sm"
         >
           {link && (
             <>

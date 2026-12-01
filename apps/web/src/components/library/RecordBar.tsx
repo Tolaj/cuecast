@@ -58,7 +58,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
       aria-checked={on}
       aria-label={label}
       onClick={() => set(!on)}
-      className="h-10 rounded-full border border-line px-4 text-[13px] hover:bg-raised"
+      className="h-10 rounded-full bg-raised px-4 text-[13px] hover:bg-line"
     >
       {short} <span className="text-faint">{on ? 'on' : 'off'}</span>
     </button>
@@ -73,7 +73,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
         </p>
       )}
       {/* One big button; what to record and what to record it with are small choices underneath. */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2">
+      <div className="flex flex-col gap-3">
         <button
           type="button"
           disabled={!recorder.supported || starting}
@@ -94,7 +94,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
             await started;
             setStarting(false);
           }}
-          className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-ink px-6 text-[15px] font-semibold text-bg hover:opacity-85 disabled:opacity-50"
+          className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full bg-ink px-6 text-[15px] font-semibold text-bg hover:opacity-85 disabled:opacity-50"
         >
           {starting ? (
             <Spinner />
@@ -103,7 +103,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           )}
           Start recording
         </button>
-        <div className="flex basis-full flex-wrap items-center gap-2 border-t border-line pt-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ChoiceMenu
             label="What to record"
             short="Record"

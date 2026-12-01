@@ -79,8 +79,8 @@ export function ChoiceMenu({
           setOpen(!open);
         }}
         className={cx(
-          'flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-4 text-[13px] hover:bg-raised',
-          open && 'bg-raised',
+          'flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-raised px-4 text-[13px] hover:bg-line',
+          open && 'bg-line',
         )}
       >
         {short} <span className="max-w-[9rem] truncate text-faint">{summary}</span>
