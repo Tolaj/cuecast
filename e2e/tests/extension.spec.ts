@@ -5,7 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import AxeBuilder from '@axe-core/playwright';
-import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import {
+  chromium,
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import { CAPTURE_TARGET_TITLE } from '../playwright.config';
 import { receivedFile } from './helpers';
 
@@ -23,8 +30,10 @@ const jsonOf = <T>(r: ToolResult): T =>
 /** Chromium with the unpacked extension. Extensions need a persistent profile. */
 async function launchWithExtension({
   allowDevices = true,
+  args = [],
   ...opts
 }: {
+  args?: string[];
   viewport?: null;
   deviceScaleFactor?: undefined;
   /** False: Chrome hasn't allowed the camera or microphone, as on a first visit. */
@@ -45,6 +54,7 @@ async function launchWithExtension({
       '--allow-http-screen-capture',
       // Chrome's desktop picker (desktopCapture) picks the capture target tab by its title.
       `--auto-select-desktop-capture-source=${CAPTURE_TARGET_TITLE}`,
+      ...args,
     ],
   });
   // The worker starts the offscreen document on install.
@@ -280,11 +290,16 @@ test.describe('Chrome extension', () => {
       await expect(mic).toHaveAttribute('aria-pressed', 'true');
       await bar.getByRole('button', { name: 'Camera', exact: true }).click();
       // You see yourself on the page before recording.
-      const preview = page.getByRole('img', { name: 'Camera preview' });
+      const preview = page.getByRole('button', { name: /^Camera preview/ });
       await expect(preview).toHaveAttribute('data-picture', 'live');
+      await expect(preview).toHaveAttribute('data-video', 'true');
       const picture = () =>
-        preview.locator('canvas').evaluate((c: HTMLCanvasElement) => {
-          const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+        preview.locator('video').evaluate((v: HTMLVideoElement) => {
+          const c = document.createElement('canvas');
+          c.width = c.height = 64;
+          const g = c.getContext('2d')!;
+          g.drawImage(v, 0, 0, 64, 64);
+          const data = g.getImageData(0, 0, 64, 64).data;
           let sum = 0;
           for (let i = 0; i < data.length; i += 4) sum = (sum + data[i + 1]! * (i + 1)) % 1_000_003;
           return sum;
@@ -309,8 +324,8 @@ test.describe('Chrome extension', () => {
       let pip = await floating;
       await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
       await expect(bar).toHaveCount(0);
-      // Recording draws the camera into the video, so the page's preview goes.
-      await expect(preview).toHaveCount(0);
+      // You stay on the page while recording: it lies under the circle drawn into the video.
+      await expect(preview).toBeVisible();
       // The floating window grows a second row upwards when pointed at, and shrinks again.
       const bounds = () =>
         ext.evaluate(async () => {
@@ -474,6 +489,271 @@ test.describe('Chrome extension', () => {
       await controls.hover();
       await camera.click();
       await expect(camera).toHaveAttribute('aria-pressed', 'true');
+      await send(ext, { target: 'offscreen', type: 'rec.discard' });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('your face can be dragged on the page and in the floating controls', async () => {
+    test.setTimeout(120_000);
+    const ctx = await launchWithExtension({ viewport: null, deviceScaleFactor: undefined });
+    try {
+      const ext = await extensionPage(ctx);
+      const page = await ctx.newPage();
+      await page.goto(`${test.info().project.use.baseURL}/terms`);
+      // The share box picks this tab by its title.
+      await page.evaluate((title) => (document.title = title), CAPTURE_TARGET_TITLE);
+      const tabId = await ext.evaluate(
+        async () => (await chrome.tabs.query({ url: 'http://localhost/*' }))[0]!.id!,
+      );
+      await send(ext, { target: 'background', type: 'e2e.toolbar', tabId });
+      const bar = page.getByRole('toolbar', { name: 'Cuecast' });
+      await bar.getByRole('button', { name: 'Camera', exact: true }).click();
+      const preview = page.getByRole('button', { name: /^Camera preview/ });
+      await expect(preview).toHaveAttribute('data-picture', 'live');
+      const place = async () =>
+        (
+          await send<{ cameraPosition: { x: number; y: number; size?: number } }>(ext, {
+            target: 'offscreen',
+            type: 'state',
+          })
+        ).cameraPosition;
+      const view = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+      const grab = async (x: number, y: number) => {
+        const box = (await preview.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(x, y, { steps: 5 });
+        await page.mouse.up();
+      };
+      // Bottom left at first. Drag it to the top right before recording.
+      expect(await place()).toEqual({ x: 0, y: 1 });
+      await grab(view.width - 2, 2);
+      await expect.poll(place).toEqual({ x: 1, y: 0 });
+
+      const floating = ctx.waitForEvent('page');
+      await bar.getByRole('button', { name: 'Record' }).click();
+      const pip = await floating;
+      await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
+      await expect(preview).toHaveAttribute('data-picture', 'live');
+      const face = pip.getByRole('button', { name: 'Move your camera' });
+      // Seen on the page, so the floating controls stay small.
+      await expect(face).toHaveCount(0);
+      const bounds = () =>
+        ext.evaluate(async () => {
+          const win = (await chrome.windows.getAll()).find((w) => w.alwaysOnTop);
+          return win ? { height: win.height!, bottom: win.top! + win.height! } : null;
+        });
+      await expect.poll(async () => (await bounds())?.height).toBeGreaterThan(0);
+      const small = (await bounds())!;
+      const onPage = (await preview.boundingBox())!;
+      expect(onPage.x + onPage.width).toBeGreaterThan(view.width - 40);
+      expect(onPage.y).toBeLessThan(40);
+      await page.waitForTimeout(2000);
+      // A recorded screen is larger than the page, so the same spot can be elsewhere in it.
+      const started = await place();
+
+      const camera = pip.getByRole('button', { name: 'Camera', exact: true });
+      const controls = pip.getByRole('region', { name: 'Recording controls' });
+      // On the page you started from, pointing at the window only opens the switches.
+      await controls.hover();
+      await expect.poll(bounds).toEqual({ height: small.height + 48, bottom: small.bottom });
+      await expect(face).toHaveCount(0);
+      await pip.mouse.move(-10, -10);
+      await expect.poll(bounds).toEqual(small);
+
+      // Away from it, there is also a frame: the recorded screen in small, with you on it.
+      await page.evaluate(() => window.dispatchEvent(new Event('cuecast-e2e-away')));
+      await expect(face).toHaveCount(0);
+      const open = { height: small.height + 196, bottom: small.bottom };
+      await controls.hover();
+      await expect.poll(bounds).toEqual(open);
+      await expect(face).toBeVisible();
+      /** Something has been drawn on this canvas of the floating window. */
+      const drawn = (canvas: Locator) => () =>
+        canvas.evaluate((c: HTMLCanvasElement) => {
+          const d = c.getContext('2d')!.getImageData(c.width / 2, c.height / 2, 1, 1).data;
+          return d[3];
+        });
+      // Your face is live video, not a series of pictures.
+      await expect
+        .poll(() => face.locator('video').evaluate((v: HTMLVideoElement) => v.videoWidth))
+        .toBeGreaterThan(0);
+      const screenPicture = pip.locator('[data-camera-frame] canvas').first();
+      await expect.poll(drawn(screenPicture)).toBe(255);
+      // The floating window belongs to the website, whose scripts mustn't see you or your screen.
+      const seen = await page.evaluate(() => {
+        const api = (window as unknown as { documentPictureInPicture: { window: Window | null } })
+          .documentPictureInPicture;
+        return api.window?.document.querySelectorAll('canvas, video, button').length;
+      });
+      expect(seen).toBe(0);
+
+      // Switching the camera off takes the frame away and leaves the switches under the pointer.
+      await camera.click();
+      await expect(face).toHaveCount(0);
+      await expect(controls).toHaveAttribute('data-open', 'true');
+      await expect.poll(bounds).toEqual({ height: small.height + 48, bottom: small.bottom });
+      await camera.click();
+      await expect(face).toBeVisible();
+      await expect.poll(bounds).toEqual(open);
+
+      // Words and a badge say it can be dragged.
+      const hint = pip.locator('[data-drag-hint]');
+      await expect(hint).toHaveText('Drag your camera');
+      await expect(face.locator('[data-move-badge]')).toBeVisible();
+
+      // Drag your face to the bottom left of the frame; the page's circle follows.
+      const from = (await face.boundingBox())!;
+      await pip.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await pip.mouse.down();
+      await pip.mouse.move(2, 400, { steps: 5 });
+      await pip.mouse.up();
+      await expect.poll(place).toMatchObject({ x: 0, y: 1 });
+      await expect.poll(async () => (await preview.boundingBox())!.x).toBeLessThan(40);
+      // Once dragged, the words go and the badge stays.
+      await expect(hint).toHaveCount(0);
+      await expect(face.locator('[data-move-badge]')).toBeVisible();
+      // Pointer gone: small again.
+      await pip.mouse.move(-10, -10);
+      await expect(face).toHaveCount(0);
+      await expect.poll(bounds).toEqual(small);
+      // Back on the page, no frame again.
+      await page.evaluate(() => window.dispatchEvent(new Event('cuecast-e2e-back')));
+      await controls.hover();
+      await expect.poll(bounds).toEqual({ height: small.height + 48, bottom: small.bottom });
+      await expect(face).toHaveCount(0);
+      await pip.mouse.move(-10, -10);
+      await expect.poll(bounds).toEqual(small);
+      const ended = await place();
+      await page.waitForTimeout(2000);
+      await pip.getByRole('button', { name: 'Stop and save' }).click();
+
+      // In the video the circle starts where it was put and ends where it was dragged.
+      const list = () =>
+        send<{ id: string; size: number; durationMs: number }[]>(ext, {
+          target: 'offscreen',
+          type: 'site.list',
+        });
+      await expect.poll(async () => (await list()).length).toBe(1);
+      const [saved] = await list();
+      const { data } = await send<{ data: string }>(ext, {
+        target: 'offscreen',
+        type: 'site.chunk',
+        id: saved!.id,
+        offset: 0,
+        length: Math.min(saved!.size, 4 * 1024 * 1024),
+      });
+      // Read on the extension's own page: a website's policy may refuse to play it.
+      const shots = await ext.evaluate(
+        async ({ data, end, started, ended }) => {
+          const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+          const video = document.createElement('video');
+          video.muted = true;
+          video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+          await new Promise((done) => (video.onloadeddata = done));
+          const canvas = document.createElement('canvas');
+          const results = [];
+          for (const time of [1, end]) {
+            await new Promise((done) => {
+              video.onseeked = done;
+              video.currentTime = time;
+            });
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const g = canvas.getContext('2d')!;
+            g.drawImage(video, 0, 0);
+            const short = Math.min(canvas.width, canvas.height);
+            const size = Math.round(short * started.size!);
+            const margin = Math.round(size * 0.125);
+            // The top of the white ring around the circle, for a circle starting at x, y.
+            const ring = (x: number, y: number) => {
+              const [r, gr, b] = g.getImageData(x + size / 2, y + 1, 1, 1).data;
+              return Math.round((r! + gr! + b!) / 3);
+            };
+            const along = (share: number, length: number) =>
+              margin + Math.round(share * (length - size - 2 * margin));
+            results.push({
+              atStart: ring(along(started.x, canvas.width), along(started.y, canvas.height)),
+              atEnd: ring(along(ended.x, canvas.width), along(ended.y, canvas.height)),
+            });
+          }
+          return results;
+        },
+        { data, end: saved!.durationMs / 1000 - 0.5, started, ended },
+      );
+      // Headless capture gives a green test picture: only the circle's ring is white.
+      expect(started.x).toBeGreaterThan(0.9);
+      expect(shots[0]!.atStart).toBeGreaterThan(200);
+      expect(shots[0]!.atEnd).toBeLessThan(150);
+      expect(shots[1]!.atEnd).toBeGreaterThan(200);
+      expect(shots[1]!.atStart).toBeLessThan(150);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('the circle keeps its size and place when recording starts', async () => {
+    // A screen shaped like the test capture, which calls itself the entire screen.
+    const screen = { width: 1600, height: 900 };
+    const ctx = await launchWithExtension({
+      viewport: null,
+      deviceScaleFactor: undefined,
+      args: [`--screen-info={${screen.width}x${screen.height}}`, '--window-size=1200,800'],
+    });
+    try {
+      const ext = await extensionPage(ctx);
+      // Bottom left, where it starts for a new person.
+      await send(ext, {
+        target: 'offscreen',
+        type: 'prefs',
+        set: { camera: true, cameraPosition: { x: 0, y: 1 } },
+      });
+      const page = await ctx.newPage();
+      await page.goto(`${test.info().project.use.baseURL}/terms`);
+      await page.evaluate((title) => (document.title = title), CAPTURE_TARGET_TITLE);
+      const tabId = await ext.evaluate(
+        async () => (await chrome.tabs.query({ url: 'http://localhost/*' }))[0]!.id!,
+      );
+      await send(ext, { target: 'background', type: 'e2e.toolbar', tabId });
+      const preview = page.getByRole('button', { name: /^Camera preview/ });
+      await expect(preview).toHaveAttribute('data-picture', 'live');
+      const before = (await preview.boundingBox())!;
+      const floating = ctx.waitForEvent('page');
+      await page
+        .getByRole('toolbar', { name: 'Cuecast' })
+        .getByRole('button', { name: 'Record' })
+        .click();
+      const pip = await floating;
+      await expect(pip.getByRole('button', { name: 'Stop and save' })).toBeEnabled();
+      await page.waitForTimeout(2500);
+      // On the page it hasn't moved or changed size.
+      const during = (await preview.boundingBox())!;
+      for (const key of ['x', 'y', 'width', 'height'] as const)
+        expect(Math.abs(during[key] - before[key])).toBeLessThan(1.5);
+
+      // And the video draws it on that very spot of the screen, at that size.
+      const view = await page.evaluate(() => ({
+        left: screenX + (outerWidth - innerWidth) / 2,
+        top: screenY + outerHeight - innerHeight,
+        screen: [window.screen.width, window.screen.height],
+      }));
+      expect(view.screen).toEqual([screen.width, screen.height]);
+      const { cameraPosition: at } = await send<{
+        cameraPosition: { x: number; y: number; size: number };
+      }>(ext, { target: 'offscreen', type: 'state' });
+      const size = Math.round(screen.height * at.size);
+      const margin = Math.round(size * 0.125);
+      const corner = (share: number, length: number) =>
+        margin + share * (length - size - 2 * margin);
+      expect(Math.abs(size - before.width)).toBeLessThan(before.width * 0.03);
+      const middle = {
+        x: corner(at.x, screen.width) + size / 2,
+        y: corner(at.y, screen.height) + size / 2,
+      };
+      expect(Math.abs(middle.x - (view.left + before.x + before.width / 2))).toBeLessThan(4);
+      expect(Math.abs(middle.y - (view.top + before.y + before.height / 2))).toBeLessThan(4);
       await send(ext, { target: 'offscreen', type: 'rec.discard' });
     } finally {
       await ctx.close();
