@@ -19,6 +19,7 @@ import {
   type VideoQuality,
 } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
+import { NO_SOUND_WARNING } from '@cuecast/ui';
 import { useSyncExternalStore } from 'react';
 import { saveRecording, store } from './library';
 import { loadPrefs } from './recording-prefs';
@@ -50,6 +51,8 @@ export interface RecordingSnapshot {
   agent: string | null;
   /** The microphone, camera and shared sound of the running recording. */
   sources: Sources;
+  /** The screen's sound was asked for and the browser didn't give it. */
+  soundMissing: boolean;
   /** An agent asked to record but the browser needs a click on "Choose what to share". */
   pendingAgentStart: { agent: string | null; source: CaptureSource } | null;
 }
@@ -72,6 +75,7 @@ let snap: RecordingSnapshot = {
   markers: [],
   agent: null,
   sources: NO_SOURCES,
+  soundMissing: false,
   pendingAgentStart: null,
 };
 const listeners = new Set<() => void>();
@@ -199,7 +203,13 @@ function getRecorder(): ScreenRecorder {
     onStop: (result) => {
       const title = pendingTitle;
       pendingTitle = undefined;
-      set({ markers: [], elapsedMs: 0, agent: null, sources: NO_SOURCES });
+      set({
+        markers: [],
+        elapsedMs: 0,
+        agent: null,
+        sources: NO_SOURCES,
+        soundMissing: false,
+      });
       if (discarding) {
         discarding = false;
         // Drop the crash copy too, so it isn't offered for recovery later.
@@ -237,11 +247,22 @@ const SOURCE_NAMES: Record<SourceName, string> = {
 };
 
 /** Switches the microphone, camera or shared sound of the running recording. */
-export async function setSource(source: SourceName, on: boolean): Promise<void> {
+export async function setSource(source: SourceName, on: boolean): Promise<boolean> {
+  const adding = source === 'system' && snap.sources.system === null;
+  // Adding sound opens the share box, which Chrome shows on this tab: bring it forward.
+  if (adding) window.focus();
   try {
     await recorder?.setSource(source, on);
+    if (adding) set({ soundMissing: false });
+    return true;
   } catch {
-    toast(`Couldn't turn on the ${SOURCE_NAMES[source]}. Allow it in your browser.`, 'warn');
+    toast(
+      adding
+        ? 'No sound was added. Turn on the audio switch in the share box.'
+        : `Couldn't turn on the ${SOURCE_NAMES[source]}. Allow it in your browser.`,
+      'warn',
+    );
+    return false;
   }
 }
 
@@ -265,7 +286,9 @@ async function doStart(opts: StartOptions): Promise<void> {
   }
   pendingTitle = opts.title;
   beginCrashSafety(r, opts.title);
-  set({ markers: [], agent: opts.agent ?? null, sources: r.sources });
+  const soundMissing = opts.systemAudio && r.sources.system === null;
+  set({ markers: [], agent: opts.agent ?? null, sources: r.sources, soundMissing });
+  if (soundMissing) toast(NO_SOUND_WARNING, 'warn', 8000);
   if (r.micWasBlocked) toast('Microphone blocked. Recording without it.', 'warn');
   if (r.cameraWasBlocked) toast('Camera unavailable. Recording without it.', 'warn');
 }

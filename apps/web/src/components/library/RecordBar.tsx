@@ -237,10 +237,11 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
             </Button>
             {LIVE_SWITCHES.map(({ source, off, on }) => {
               const value = recorder.sources[source];
-              if (value === null) return null;
+              // Shared sound can be added to a recording that started without it.
+              if (value === null && source !== 'system') return null;
               return (
-                <Button key={source} onClick={() => recorder.setSource(source, !value)}>
-                  {value ? off : on}
+                <Button key={source} onClick={() => void recorder.setSource(source, !value)}>
+                  {value === null ? 'Add sound' : value ? off : on}
                 </Button>
               );
             })}

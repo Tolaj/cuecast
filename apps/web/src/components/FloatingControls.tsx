@@ -3,6 +3,7 @@
 import { formatDuration } from '@cuecast/core';
 import {
   FloatIcon,
+  NO_SOUND_WARNING,
   RECORDER_SIZE,
   RecorderWidget,
   cx,
@@ -89,6 +90,7 @@ export function useWidget(): RecorderWidgetProps | null {
     time: formatDuration(recorder.elapsedMs),
     getLevel: audioLevel,
     sources: recorder.sources,
+    warning: recorder.soundMissing ? NO_SOUND_WARNING : undefined,
     onSource: recorder.setSource,
     onPause: recorder.pause,
     onResume: recorder.resume,

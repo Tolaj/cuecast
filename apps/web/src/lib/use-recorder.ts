@@ -37,7 +37,8 @@ export interface RecorderApi {
   supported: boolean;
   agent: string | null;
   sources: Sources;
-  setSource: (source: SourceName, on: boolean) => void;
+  soundMissing: boolean;
+  setSource: (source: SourceName, on: boolean) => Promise<boolean>;
   start: (opts: RecorderOptions) => Promise<void>;
   pause: () => void;
   resume: () => void;
@@ -66,7 +67,8 @@ export function useRecorder(): RecorderApi {
     markers: snap.markers,
     agent: snap.agent,
     sources: snap.sources,
-    setSource: (source, on) => void setSource(source, on),
+    soundMissing: snap.soundMissing,
+    setSource,
     supported,
     start: (opts) => startRecording(opts),
     pause: safe(pauseRecording),
