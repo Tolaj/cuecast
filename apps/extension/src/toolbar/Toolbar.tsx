@@ -60,6 +60,10 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   const started = useRef(false);
   /** The recording that is starting was meant to have the screen's sound. */
   const wantsSound = useRef(false);
+  /** The camera was asked for during the recording and waits for Chrome's OK. */
+  const wantsCamera = useRef(false);
+  /** Said on the floating controls, where the toolbar's own note can't be seen. */
+  const [warning, setWarning] = useState<string>();
   /** Switches on the floating controls that haven't answered yet. */
   const switching = useRef(new Map<string, (ok: boolean) => void>());
   /** The latest sound level, read by the indicator on its own clock. */
@@ -79,6 +83,10 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
       if (canvas) void drawFrame(canvas, e.data).then(() => setPicture('live'));
     } else if (e.type === 'granted') {
       granted.current = { device: e.device, at: Date.now() };
+      if (e.device === 'camera' && wantsCamera.current) {
+        wantsCamera.current = false;
+        post({ type: 'source', source: 'camera', on: true });
+      }
     } else if (e.type === 'source-result') {
       switching.current.get(e.source)?.(e.ok);
       switching.current.delete(e.source);
@@ -97,6 +105,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
         granted.current = null;
         const name = recent.device === 'mic' ? 'microphone' : 'camera';
         post({ type: 'prefs', set: { [recent.device]: false } });
+        if (session) setWarning(`“Allow this time” ended, so the ${name} stays off.`);
         setError(
           `“Allow this time” ended when that window closed, so the ${name} is off. To use it, click its button and choose “Allow while visiting the site”.`,
         );
@@ -248,6 +257,8 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
     down.current = false;
     setGrowsDown(false);
     wantsSound.current = prefs?.systemAudio ?? true;
+    wantsCamera.current = false;
+    setWarning(undefined);
     post({ type: 'record', floating: !!win });
   };
 
@@ -270,16 +281,24 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
             onStop={control('stop')}
             getLevel={() => level.current}
             sources={state?.sources}
-            onSource={(source, on) =>
-              new Promise<boolean>((resolve) => {
+            onSource={(source, on) => {
+              // The camera was asked for here, and Chrome hasn't allowed it yet: ask now.
+              if (source === 'camera' && on && !setup?.allowed.camera) {
+                wantsCamera.current = true;
+                setWarning(undefined);
+                post({ type: 'allow', device: 'camera' });
+                return;
+              }
+              return new Promise<boolean>((resolve) => {
                 switching.current.set(source, resolve);
                 post({ type: 'source', source, on });
-              })
-            }
+              });
+            }}
             warning={
-              wantsSound.current && r === 'recording' && state?.sources?.system === null
+              warning ??
+              (wantsSound.current && r === 'recording' && state?.sources?.system === null
                 ? NO_SOUND_WARNING
-                : undefined
+                : undefined)
             }
             growsDown={growsDown}
             onOpenChange={(open) => {
