@@ -406,18 +406,13 @@ test.describe('Chrome extension', () => {
           });
           return [s.recording, s.sources.camera];
         })
-        .toEqual(['recording', null]);
+        .toEqual(['recording', false]);
       expect(windows.filter((url) => url.includes('permission.html'))).toEqual([]);
 
       // A switch that can't do anything says why, instead of looking broken.
       const controls = pip.getByRole('region', { name: 'Recording controls' });
       const why = controls.getByRole('status');
       await controls.hover();
-      // The camera wasn't on at the start.
-      await pip.getByRole('button', { name: 'Camera', exact: true }).click({ force: true });
-      await expect(why).toContainText('camera was off at the start');
-      await why.click();
-      await expect(why).toBeEmpty();
       // The microphone was never allowed.
       const mic = pip.getByRole('button', { name: 'Microphone', exact: true });
       await controls.hover();
@@ -425,13 +420,21 @@ test.describe('Chrome extension', () => {
       await expect(why).toContainText('hasn’t allowed the microphone');
       await expect(mic).toHaveAttribute('aria-pressed', 'false');
       expect(windows.filter((url) => url.includes('permission.html'))).toEqual([]);
+      // Asking for the camera now is a reason to ask Chrome now.
+      await expect(why).toBeEmpty();
+      await controls.hover();
+      const askedAgain = ctx.waitForEvent('page');
+      await pip.getByRole('button', { name: 'Camera', exact: true }).click();
+      const permission = await askedAgain;
+      expect(permission.url()).toContain('permission.html?need=camera');
+      await permission.close();
       await send(ext, { target: 'offscreen', type: 'rec.discard' });
     } finally {
       await ctx.close();
     }
   });
 
-  test('sound left out at the start can be added from the floating controls', async () => {
+  test('sound and camera left out at the start can be added while recording', async () => {
     const ctx = await launchWithExtension();
     try {
       const ext = await extensionPage(ctx);
@@ -465,6 +468,12 @@ test.describe('Chrome extension', () => {
       await sound.click();
       await expect.poll(sources).toBe(true);
       await expect(sound).toHaveAttribute('aria-pressed', 'true');
+      // The camera, left off at the start, joins the same way.
+      const camera = pip.getByRole('button', { name: 'Camera', exact: true });
+      await expect(camera).toHaveAttribute('aria-pressed', 'false');
+      await controls.hover();
+      await camera.click();
+      await expect(camera).toHaveAttribute('aria-pressed', 'true');
       await send(ext, { target: 'offscreen', type: 'rec.discard' });
     } finally {
       await ctx.close();

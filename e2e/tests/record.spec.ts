@@ -244,3 +244,47 @@ test('sound left out at the start can be added from the floating controls', asyn
   await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
   await ctx.close();
 });
+
+test('a camera left off at the start can join the recording', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const target = await ctx.newPage();
+  await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+  const app = await ctx.newPage();
+  await app.goto('/library');
+  await app.getByRole('button', { name: 'Start recording' }).click();
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
+  await app.waitForTimeout(2500);
+  await app.getByRole('button', { name: 'Turn camera on' }).click();
+  await expect(app.getByRole('button', { name: 'Turn camera off' })).toBeVisible();
+  await app.waitForTimeout(3000);
+  await app.getByRole('button', { name: 'Stop and save' }).click();
+  await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
+
+  await app
+    .getByRole('link', { name: /^Play Recording / })
+    .first()
+    .click();
+  const video = app.locator('video');
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1);
+  // Where the circle goes: white page before the camera joined, the camera after.
+  const [before, after] = await video.evaluate(async (v: HTMLVideoElement) => {
+    const canvas = document.createElement('canvas');
+    const at = async (time: number) => {
+      await new Promise<void>((done) => {
+        v.onseeked = () => done();
+        v.currentTime = time;
+      });
+      canvas.width = v.videoWidth;
+      canvas.height = v.videoHeight;
+      const g = canvas.getContext('2d')!;
+      g.drawImage(v, 0, 0);
+      const middle = Math.round(Math.min(canvas.width, canvas.height) * 0.15);
+      const [r, gr, b] = g.getImageData(middle, canvas.height - middle, 1, 1).data;
+      return (r! + gr! + b!) / 3;
+    };
+    return [await at(1), await at(4.5)];
+  });
+  expect(before).toBeGreaterThan(230);
+  expect(after).toBeLessThan(215);
+  await ctx.close();
+});
