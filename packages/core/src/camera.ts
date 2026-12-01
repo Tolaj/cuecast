@@ -214,10 +214,202 @@ export function drawFace(
   g.stroke();
 }
 
+/** The soft shadow under the circle, as it has on a page. Made once for each size. */
+function shadowFor(size: number): { image: OffscreenCanvas; pad: number } {
+  const pad = Math.ceil(size * 0.3);
+  const image = new OffscreenCanvas(size + 2 * pad, size + 2 * pad);
+  const g = image.getContext('2d')!;
+  // Only the shadow is wanted: what casts it stays off the canvas.
+  const away = image.width * 2;
+  g.shadowColor = 'rgb(0 0 0 / 0.55)';
+  g.shadowBlur = size * 0.2;
+  g.shadowOffsetX = away;
+  g.shadowOffsetY = size * 0.09;
+  g.beginPath();
+  g.arc(pad + size / 2 - away, pad + size / 2, size * 0.43, 0, Math.PI * 2);
+  g.fill();
+  return { image, pad };
+}
+
+/** Draws the captured picture with your circle on it, and says which canvas holds the result. */
+interface Painter {
+  paint(
+    screen: VideoFrame,
+    face: VideoFrame,
+    at: BubblePosition,
+    width: number,
+    height: number,
+  ): OffscreenCanvas | null;
+}
+
+/** The circle with its ring and shadow on a small canvas of its own, `pad` wider all round. */
+class Bubble {
+  readonly canvas = new OffscreenCanvas(2, 2);
+  pad = 0;
+  private shadow: ReturnType<typeof shadowFor> | null = null;
+
+  draw(face: VideoFrame, size: number): OffscreenCanvas {
+    if (this.shadow?.image.width !== size + 2 * Math.ceil(size * 0.3)) {
+      this.shadow = shadowFor(size);
+      this.canvas.width = this.canvas.height = this.shadow.image.width;
+      this.pad = this.shadow.pad;
+    }
+    const g = this.canvas.getContext('2d')!;
+    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    g.drawImage(this.shadow.image, 0, 0);
+    drawFace(g, face, this.pad, this.pad, size);
+    return this.canvas;
+  }
+}
+
+const VERTEX = `#version 300 es
+uniform vec4 box;
+out vec2 at;
+void main() {
+  at = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  vec2 p = box.xy + at * box.zw;
+  gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+}`;
+const FRAGMENT = `#version 300 es
+precision mediump float;
+uniform sampler2D picture;
+in vec2 at;
+out vec4 color;
+void main() {
+  color = texture(picture, at);
+}`;
+
+/**
+ * The same picture put together on the graphics chip. Drawing a whole screen on a 2D canvas thirty
+ * times a second keeps the processor busy; here it only draws the small circle.
+ */
+class ChipPainter implements Painter {
+  private readonly canvas = new OffscreenCanvas(2, 2);
+  private readonly bubble = new Bubble();
+  private readonly gl: WebGL2RenderingContext;
+  private readonly box: WebGLUniformLocation;
+  private readonly screenTexture: WebGLTexture;
+  private readonly bubbleTexture: WebGLTexture;
+  private shown: VideoFrame | null = null;
+
+  /** Throws where the graphics chip can't be used. */
+  constructor() {
+    const gl = this.canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+    });
+    if (!gl) throw new Error('No WebGL');
+    this.gl = gl;
+    const program = gl.createProgram();
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, VERTEX],
+      [gl.FRAGMENT_SHADER, FRAGMENT],
+    ] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('No WebGL program');
+    gl.useProgram(program);
+    this.box = gl.getUniformLocation(program, 'box')!;
+    const texture = () => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+    this.screenTexture = texture();
+    this.bubbleTexture = texture();
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  }
+
+  paint(
+    screen: VideoFrame,
+    face: VideoFrame,
+    at: BubblePosition,
+    width: number,
+    height: number,
+  ): OffscreenCanvas | null {
+    const { gl, canvas } = this;
+    if (gl.isContextLost()) return null;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+      gl.viewport(0, 0, width, height);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.screenTexture);
+    // The camera sets the pace: the screen is often the same frame as before.
+    if (this.shown !== screen) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, screen);
+      this.shown = screen;
+    }
+    gl.disable(gl.BLEND);
+    // A screen of odd size is a pixel larger than the picture: that pixel falls outside.
+    gl.uniform4f(this.box, 0, 0, screen.displayWidth / width, screen.displayHeight / height);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const { x, y, size } = bubbleRect(width, height, at);
+    const bubble = this.bubble.draw(face, size);
+    const { pad } = this.bubble;
+    gl.bindTexture(gl.TEXTURE_2D, this.bubbleTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bubble);
+    gl.enable(gl.BLEND);
+    gl.uniform4f(
+      this.box,
+      (x - pad) / width,
+      (y - pad) / height,
+      bubble.width / width,
+      bubble.height / height,
+    );
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return canvas;
+  }
+}
+
+/** On a 2D canvas, where there is no graphics chip to use. */
+class CanvasPainter implements Painter {
+  private readonly canvas = new OffscreenCanvas(2, 2);
+  private readonly bubble = new Bubble();
+
+  paint(
+    screen: VideoFrame,
+    face: VideoFrame,
+    at: BubblePosition,
+    width: number,
+    height: number,
+  ): OffscreenCanvas | null {
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
+    const g = this.canvas.getContext('2d');
+    if (!g) return null;
+    g.drawImage(screen, 0, 0, width, height);
+    const { x, y, size } = bubbleRect(width, height, at);
+    const bubble = this.bubble.draw(face, size);
+    g.drawImage(bubble, x - this.bubble.pad, y - this.bubble.pad);
+    return this.canvas;
+  }
+}
+
+function makePainter(): Painter {
+  try {
+    return new ChipPainter();
+  } catch {
+    return new CanvasPainter();
+  }
+}
+
 export class CameraComposite {
   /** The picture with the camera drawn in: this is what gets recorded. */
   readonly track: MediaStreamTrack;
-  private readonly canvas = new OffscreenCanvas(2, 2);
+  /** Made when the camera first draws: recordings without it need none. */
+  private painter: Painter | null = null;
   private readonly writer: WritableStreamDefaultWriter<VideoFrame>;
   private readonly screenReader: ReadableStreamDefaultReader<VideoFrame>;
   private camera: { stream: MediaStream; reader: ReadableStreamDefaultReader<VideoFrame> } | null =
@@ -366,17 +558,16 @@ export class CameraComposite {
     // Encoders want even sizes.
     const width = screen.displayWidth & ~1;
     const height = screen.displayHeight & ~1;
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
+    this.painter ??= makePainter();
+    let canvas = this.painter.paint(screen, this.face, this.position, width, height);
+    if (!canvas) {
+      // The graphics chip was taken away: carry on without it.
+      this.painter = new CanvasPainter();
+      canvas = this.painter.paint(screen, this.face, this.position, width, height);
     }
-    const g = this.canvas.getContext('2d');
-    if (!g) return;
-    g.drawImage(screen, 0, 0, width, height);
-    const { x, y, size } = bubbleRect(width, height, this.position);
-    drawFace(g, this.face, x, y, size);
+    if (!canvas) return;
     this.lastDrawn = now;
-    this.write(new VideoFrame(this.canvas, { timestamp }));
+    this.write(new VideoFrame(canvas, { timestamp }));
   }
 
   private write(frame: VideoFrame): void {
