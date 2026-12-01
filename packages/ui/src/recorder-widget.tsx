@@ -28,6 +28,13 @@ export const RECORDER_SIZE = { width: 240, height: 56, openHeight: 104 };
 
 export type RecorderSource = 'mic' | 'camera' | 'system';
 
+/** How long a reason stays in place of the second row. A warning stays longer. */
+const NOTICE_MS = 4_000;
+const WARNING_MS = 9_000;
+
+/** For a recording that was meant to have the screen's sound and didn't get it. */
+export const NO_SOUND_WARNING = 'No screen sound is being recorded. Press the speaker to add it.';
+
 /** How long the widget stays open after the pointer leaves, so a slip doesn't close it. */
 const CLOSE_AFTER_MS = 500;
 
@@ -44,11 +51,15 @@ export interface RecorderWidgetProps {
   onDiscard: () => void;
   onStop: () => void;
   /**
-   * The microphone, camera and shared sound: true is on, false is off, null can't be had in this
-   * recording. Their switches are left out when this isn't given.
+   * The microphone, camera and shared sound: true is on, false is off, null isn't part of this
+   * recording. Shared sound can still be added (the browser asks again); the others can't. Their
+   * switches are left out when this isn't given.
    */
   sources?: Record<RecorderSource, boolean | null>;
-  onSource?: (source: RecorderSource, on: boolean) => void;
+  /** Something wrong with this recording, shown once as soon as it is known. */
+  warning?: string | undefined;
+  /** Resolving to false says it couldn't be switched, and the widget says so. */
+  onSource?: (source: RecorderSource, on: boolean) => void | Promise<boolean>;
   /** More buttons for the open widget, before the switches. */
   extra?: ReactNode;
   /** Show the second row all the time, for a window that can't change its size. */
@@ -119,21 +130,24 @@ const SOURCE_BUTTONS = [
     name: 'Microphone',
     on: MicIcon,
     off: MicOffIcon,
-    unavailable: 'This recording has no sound',
+    unavailable: 'This recording can’t have a microphone.',
+    failed: 'Chrome hasn’t allowed the microphone. Allow it before the next recording.',
   },
   {
     source: 'camera',
     name: 'Camera',
     on: CameraIcon,
     off: CameraOffIcon,
-    unavailable: 'Start with the camera on to use it',
+    unavailable: 'The camera was off at the start. Turn it on before the next recording.',
+    failed: 'The camera didn’t start. Check that it is allowed and not in use.',
   },
   {
     source: 'system',
     name: 'Tab and system sound',
     on: SpeakerIcon,
     off: SpeakerOffIcon,
-    unavailable: 'No sound was shared',
+    unavailable: null,
+    failed: 'No sound was added. Turn on the audio switch in Chrome’s share box.',
   },
 ] as const;
 
@@ -157,7 +171,11 @@ export function RecorderWidget(p: RecorderWidgetProps) {
   const [touch, setTouch] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const closing = useRef<{ win: Window; timer: number } | null>(null);
-  const open = p.alwaysOpen || hovered || keyboard || confirming || touch;
+  /** Why a switch did nothing, shown where the switches are. A floating window has no tooltips. */
+  const [notice, setNotice] = useState<string | null>(null);
+  const open = p.alwaysOpen || hovered || keyboard || confirming || touch || !!notice;
+  const warning = useRef(p.warning);
+  warning.current = p.warning;
   const live = p.state === 'recording' || p.state === 'paused';
   const paused = p.state === 'paused';
   /** With the extra buttons of a page, the second row's buttons make room. */
@@ -167,6 +185,18 @@ export function RecorderWidget(p: RecorderWidgetProps) {
     const win = root.current?.ownerDocument.defaultView;
     setTouch(!!win?.matchMedia('(hover: none)').matches);
   }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const win = root.current?.ownerDocument.defaultView;
+    const stays = notice === warning.current ? WARNING_MS : NOTICE_MS;
+    const t = win?.setTimeout(() => setNotice(null), stays);
+    return () => win?.clearTimeout(t);
+  }, [notice]);
+
+  useEffect(() => {
+    if (p.warning) setNotice(p.warning);
+  }, [p.warning]);
 
   useEffect(() => {
     if (!confirming) return;
@@ -232,75 +262,99 @@ export function RecorderWidget(p: RecorderWidgetProps) {
             : 'sr-only'
         }
       >
-        {p.extra && (
-          <>
-            {p.extra}
-            <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
-          </>
-        )}
-        {p.sources && (
-          <>
-            {SOURCE_BUTTONS.map(({ source, name, on: On, off: Off, unavailable }) => {
-              const value = p.sources![source];
-              const Icon = value ? On : Off;
-              return (
-                <button
-                  key={source}
-                  type="button"
-                  aria-label={name}
-                  aria-pressed={!!value}
-                  title={value === null ? unavailable : `${name}: ${value ? 'on' : 'off'}`}
-                  disabled={!live || value === null}
-                  data-no-pin
-                  onClick={() => p.onSource?.(source, !value)}
-                  className={cx(round, small, value === false && 'bg-[#5a1d1f] text-danger')}
-                >
-                  <Icon width={16} height={16} />
-                </button>
-              );
-            })}
-            <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
-          </>
-        )}
-        <button
-          type="button"
-          aria-label="Add marker"
-          title="Add marker"
-          disabled={!live}
-          onClick={p.onMarker}
-          className={cx(round, small)}
+        {/* Always there, so screen readers hear what appears in it. */}
+        <p
+          role="status"
+          onClick={() => setNotice(null)}
+          className={notice ? 'px-3 text-center text-[11px] font-medium leading-snug' : 'sr-only'}
         >
-          <MarkerIcon width={16} height={16} />
-        </button>
-        {confirming ? (
+          {notice}
+        </p>
+        <div className={notice ? 'hidden' : 'contents'}>
+          {p.extra && (
+            <>
+              {p.extra}
+              <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
+            </>
+          )}
+          {p.sources && (
+            <>
+              {SOURCE_BUTTONS.map(({ source, name, on: On, off: Off, unavailable, failed }) => {
+                const value = p.sources![source];
+                const Icon = value ? On : Off;
+                return (
+                  <button
+                    key={source}
+                    type="button"
+                    aria-label={name}
+                    aria-pressed={!!value}
+                    title={
+                      value === null
+                        ? (unavailable ?? 'Add screen sound')
+                        : `${name}: ${value ? 'on' : 'off'}`
+                    }
+                    // Still clickable when it can't be had, to say why.
+                    aria-disabled={(value === null && !!unavailable) || undefined}
+                    disabled={!live}
+                    data-no-pin
+                    onClick={async () => {
+                      if (value === null && unavailable) setNotice(unavailable);
+                      else if ((await p.onSource?.(source, !value)) === false) setNotice(failed);
+                    }}
+                    className={cx(
+                      round,
+                      small,
+                      value === false && 'bg-[#5a1d1f] text-danger',
+                      value === null && !!unavailable && 'opacity-40',
+                    )}
+                  >
+                    <Icon width={16} height={16} />
+                  </button>
+                );
+              })}
+              <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
+            </>
+          )}
           <button
             type="button"
-            data-no-pin
-            autoFocus={keyboard}
-            onClick={() => {
-              setConfirming(false);
-              p.onDiscard();
-            }}
-            className={cx(
-              'h-8 shrink-0 whitespace-nowrap rounded-full px-1 text-[11px] font-semibold text-danger enabled:hover:bg-ink/20',
-              lift,
-            )}
-          >
-            Discard?
-          </button>
-        ) : (
-          <button
-            type="button"
-            aria-label="Discard"
-            title="Discard"
+            aria-label="Add marker"
+            title="Add marker"
             disabled={!live}
-            data-no-pin
-            onClick={() => setConfirming(true)}
-            className={cx(round, small, 'text-muted enabled:hover:text-ink')}
+            onClick={p.onMarker}
+            className={cx(round, small)}
           >
-            <TrashIcon width={16} height={16} />
+            <MarkerIcon width={16} height={16} />
           </button>
-        )}
+          {confirming ? (
+            <button
+              type="button"
+              data-no-pin
+              autoFocus={keyboard}
+              onClick={() => {
+                setConfirming(false);
+                p.onDiscard();
+              }}
+              className={cx(
+                'h-8 shrink-0 whitespace-nowrap rounded-full px-1 text-[11px] font-semibold text-danger enabled:hover:bg-ink/20',
+                lift,
+              )}
+            >
+              Discard?
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label="Discard"
+              title="Discard"
+              disabled={!live}
+              data-no-pin
+              onClick={() => setConfirming(true)}
+              className={cx(round, small, 'text-muted enabled:hover:text-ink')}
+            >
+              <TrashIcon width={16} height={16} />
+            </button>
+          )}
+        </div>
       </div>
       <div className="flex h-14 shrink-0 items-center px-2.5">
         <button
