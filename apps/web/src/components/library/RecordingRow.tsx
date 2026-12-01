@@ -224,7 +224,7 @@ export function RecordingRow({
 
   return (
     <article
-      className={cx('rounded-[20px] border', open ? 'border-ink' : 'border-line')}
+      className={cx(open && 'bg-raised/40')}
       data-testid={where === 'link' ? 'link-row' : 'recording-card'}
       data-id={where === 'link' ? undefined : row.id}
       data-slug={link?.slug}
@@ -315,7 +315,7 @@ export function RecordingRow({
       {open && !ended && (
         <div
           id={panelId}
-          className="flex flex-wrap items-center gap-x-7 gap-y-3 rounded-b-[19px] border-t border-line bg-raised/50 px-5 py-4 text-sm"
+          className="flex flex-wrap items-center gap-x-7 gap-y-3 border-t border-line bg-raised/60 px-5 py-4 text-sm"
         >
           {link && (
             <>

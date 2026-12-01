@@ -73,7 +73,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
         </p>
       )}
       {/* What to record and the button on top; what to record it with underneath. */}
-      <div className="flex flex-wrap items-center gap-2 rounded-[28px] border border-line bg-surface p-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2">
         <div role="radiogroup" aria-label="What to record" className="flex gap-0.5">
           {SOURCES.map((s) => (
             <button
