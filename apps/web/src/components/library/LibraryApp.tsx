@@ -5,6 +5,9 @@ import { Button, SearchIcon, Skeleton, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useBridge } from '@/lib/bridge-client';
+import { getDeviceId } from '@/lib/device';
+import { answerEarlier, useRecords } from '@/lib/records';
+import { useExtensionRecordings } from '@/lib/extension';
 import { useLibrary } from '@/lib/library';
 import { useSender } from '@/lib/sender';
 import { useSession } from '@/lib/session';
@@ -17,8 +20,8 @@ import { KeepRecordingsButton, StorageLine } from '../SidePanels';
 import { SignInDialog } from '../SignInDialog';
 import { AppHeader, Hero } from '../SiteHeader';
 import { IdleRecorder, LiveRecorder } from './RecordBar';
-import { ExtensionRecordings } from './ExtensionRecordings';
 import { RecordingRow } from './RecordingRow';
+import { buildRows } from './rows';
 
 /** Recording and every recording and link, on one page. */
 export function LibraryApp() {
@@ -66,7 +69,6 @@ export function LibraryApp() {
         <div className="mx-auto max-w-[1248px] px-6 py-10">
           {!live && <RecoveryNotice />}
           <Recordings />
-          <ExtensionRecordings />
         </div>
       </main>
     </AppShell>
@@ -117,10 +119,14 @@ function AskAgent() {
 
 function Stats({ wide = false }: { wide?: boolean }) {
   const { loaded, recordings } = useLibrary();
+  const extension = useExtensionRecordings();
   const { links, statuses } = useSender();
   const watching = Object.values(statuses).reduce((n, s) => n + s.sending, 0);
   const views = links.reduce((n, l) => n + l.viewCount, 0);
-  const bytes = recordings.reduce((n, r) => n + r.size, 0);
+  const here = new Set(recordings.map((r) => r.id));
+  const bytes =
+    recordings.reduce((n, r) => n + r.size, 0) +
+    extension.recordings.filter((r) => !here.has(r.id)).reduce((n, r) => n + r.size, 0);
   const stats = [
     { value: String(watching), label: 'watching now' },
     { value: String(views), label: views === 1 ? 'view' : 'views' },
@@ -162,26 +168,28 @@ function Recordings() {
   const [sharing, setSharing] = useState<StoredRecording | null>(null);
   const [signingIn, setSigningIn] = useState<StoredRecording | null>(null);
 
-  const { rows, ended } = useMemo(() => {
-    const local = new Set(recordings.map((r) => r.id));
-    const active = sender.links.filter((l) => l.status === 'active');
-    const rows = [
-      ...recordings.map((rec) => {
-        const link = active.find((l) => l.localRecordingId === rec.id);
-        return { id: rec.id, name: rec.name, rec, link };
+  const extension = useExtensionRecordings();
+  const { records, pending, loaded: recordsLoaded } = useRecords();
+  const { rows, ended } = useMemo(
+    () =>
+      buildRows({
+        recordings,
+        extension,
+        records,
+        links: sender.links,
+        deviceId: typeof window === 'undefined' ? '' : getDeviceId(),
       }),
-      // Links whose video is in another browser.
-      ...active
-        .filter((l) => !local.has(l.localRecordingId))
-        .map((link) => ({ id: link.slug, name: link.title, rec: undefined, link })),
-    ];
-    return { rows, ended: sender.links.filter((l) => l.status !== 'active') };
-  }, [recordings, sender.links]);
+    [recordings, extension, records, sender.links],
+  );
 
   const q = query.trim().toLowerCase();
   const visible = q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows;
   const share = (rec: StoredRecording) =>
     session.status === 'signed-in' ? setSharing(rec) : setSigningIn(rec);
+  const loadedAll =
+    loaded &&
+    extension.installed !== undefined &&
+    (session.status !== 'signed-in' || recordsLoaded);
 
   return (
     <section aria-labelledby="lib-title" className="flex flex-col gap-4">
@@ -217,7 +225,9 @@ function Recordings() {
         </div>
       )}
 
-      {!loaded ? (
+      {pending > 0 && <EarlierPrompt count={pending} />}
+
+      {!loadedAll ? (
         <div aria-busy="true" className="flex flex-col gap-4">
           <span className="sr-only" role="status">
             Loading your recordings…
@@ -254,11 +264,10 @@ function Recordings() {
             return (
               <li key={r.id}>
                 <RecordingRow
-                  rec={r.rec}
-                  link={r.link}
+                  row={r}
                   open={open}
                   onToggle={() => setOpenId(open ? null : r.id)}
-                  onShare={r.rec ? () => share(r.rec) : undefined}
+                  onShare={r.rec ? () => share(r.rec!) : undefined}
                 />
               </li>
             );
@@ -270,7 +279,19 @@ function Recordings() {
         <EndedLinks>
           {ended.map((link) => (
             <li key={link.slug}>
-              <RecordingRow link={link} open={false} onToggle={() => {}} />
+              <RecordingRow
+                row={{
+                  id: link.slug,
+                  where: 'link',
+                  name: link.title,
+                  createdAt: new Date(link.createdAt).getTime(),
+                  durationMs: link.durationMs,
+                  size: link.sizeBytes,
+                  link,
+                }}
+                open={false}
+                onToggle={() => {}}
+              />
             </li>
           ))}
         </EndedLinks>
@@ -288,6 +309,33 @@ function Recordings() {
         />
       )}
     </section>
+  );
+}
+
+/** Asked once after signing in: what to do about recordings made before. */
+function EarlierPrompt({ count }: { count: number }) {
+  return (
+    <div
+      role="region"
+      aria-label="Your earlier recordings"
+      className="rounded-[20px] border border-line bg-raised/50 px-5 py-4"
+    >
+      <h3 className="font-semibold tracking-normal">
+        Show your {count} earlier {count === 1 ? 'recording' : 'recordings'} on your other devices?
+      </h3>
+      <p className="mt-1 text-sm text-muted">
+        Only the name, date, length and a small picture go to your account. The videos stay on this
+        device, and other devices can ask for them while this one is online.
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button size="sm" variant="ink" onClick={() => answerEarlier('yes')}>
+          Yes, show them
+        </Button>
+        <Button size="sm" onClick={() => answerEarlier('no')}>
+          No, keep them here
+        </Button>
+      </div>
+    </div>
   );
 }
 

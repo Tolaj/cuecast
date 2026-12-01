@@ -1,10 +1,24 @@
 'use client';
 
-import { formatBytes, formatDuration, type StoredRecording } from '@cuecast/core';
-import type { Link as ShareLink } from '@cuecast/protocol';
-import { Button, MarkerIcon, MoreIcon, PlayIcon, cx } from '@cuecast/ui';
+import { downloadBlob, extFor, formatBytes, formatDuration, safeFilename } from '@cuecast/core';
+import { Button, MarkerIcon, MoreIcon, PlayIcon, Switch, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import {
+  deleteExtensionRecording,
+  loadExtensionRecording,
+  renameExtensionRecording,
+  shareExtensionRecording,
+} from '@/lib/extension';
+import {
+  askToDelete,
+  cancelGetVideo,
+  getVideo,
+  isOnOtherDevices,
+  renameRecord,
+  setOnOtherDevices,
+  useTransfers,
+} from '@/lib/records';
 import { updateLink, useSender } from '@/lib/sender';
 import { useSession } from '@/lib/session';
 import { toast } from '@/lib/toast';
@@ -21,34 +35,39 @@ import {
   rename,
   shortDate,
 } from './actions';
+import type { LibraryRow } from './rows';
+
+const report = (p: Promise<unknown>) => p.catch((e: Error) => toast(e.message, 'error'));
 
 /**
- * One line of the library: a recording in this browser, a link whose video lives in another browser,
- * or both. The "more" button opens its sharing settings underneath.
+ * One line of the library: a recording in this browser or its extension, one on another device, or
+ * a link whose video lives in another browser. The "more" button opens its settings underneath.
  */
 export function RecordingRow({
-  rec,
-  link,
+  row,
   open,
   onToggle,
   onShare,
 }: {
-  rec?: StoredRecording | undefined;
-  link?: ShareLink | undefined;
+  row: LibraryRow;
   open: boolean;
   onToggle: () => void;
   onShare?: (() => void) | undefined;
 }) {
+  const { rec, ext, record, link, where } = row;
   const sender = useSender();
   const session = useSession();
+  const transfer = useTransfers()[row.id];
   const blobThumb = useObjectUrl(rec?.thumb ?? null);
-  const thumb = blobThumb ?? link?.thumbnail ?? null;
-  const title = rec?.name ?? link?.title ?? 'Untitled';
+  const thumb = blobThumb ?? ext?.thumb ?? record?.thumbnail ?? link?.thumbnail ?? null;
+  const title = row.name;
   const [name, setName] = useState(title);
   useEffect(() => setName(title), [title]);
+  const [busy, setBusy] = useState(false);
 
   const status = link ? sender.statuses[link.slug] : undefined;
   const error = link ? sender.errors[link.slug] : undefined;
+  /** A link that was revoked or has expired: all that is left of it is something to delete. */
   const ended = !!link && link.status !== 'active';
   const online = !!link && !ended && (link.online || !!status?.hosted);
   const state = !link
@@ -60,8 +79,10 @@ export function RecordingRow({
         : online
           ? 'Online'
           : 'Offline';
-  const panelId = `row-${rec?.id ?? link?.slug}`;
-  const durationMs = rec?.durationMs ?? link?.durationMs ?? 0;
+  const panelId = `row-${row.id}`;
+  const playHref = rec ? `/library/${rec.id}` : ext ? `/library/ext/${ext.id}` : null;
+  const holderOnline = !!record?.holders.some((h) => h.online);
+  const markers = rec?.markers.length ?? ext?.markers.length ?? 0;
 
   const picture = (
     <>
@@ -70,25 +91,150 @@ export function RecordingRow({
         aria-hidden="true"
         className="absolute bottom-1.5 right-2 font-mono text-[11px] text-white drop-shadow"
       >
-        {formatDuration(durationMs)}
+        {formatDuration(row.durationMs)}
       </span>
     </>
   );
   const frame =
     'relative block h-[63px] w-28 shrink-0 overflow-hidden rounded-xl thumb-placeholder';
 
+  const saveName = async () => {
+    const next = name.trim() || 'Untitled';
+    if (next === row.name) return setName(next);
+    try {
+      if (rec) setName(await rename(rec, link, name));
+      else if (ext) {
+        await renameExtensionRecording(ext.id, next);
+        if (link) await updateLink(link.slug, { title: next }).catch(() => {});
+      } else if (record) {
+        await renameRecord(record.id, next);
+      }
+    } catch (e) {
+      setName(row.name);
+      toast((e as Error).message, 'error');
+    }
+  };
+
+  /** A recording in the extension: the extension makes the link, since it hosts the video. */
+  const shareFromExtension = async () => {
+    if (!ext) return;
+    setBusy(true);
+    try {
+      const { url } = await shareExtensionRecording(ext.id);
+      await copyLink(url);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadExtension = async () => {
+    if (!ext) return;
+    setBusy(true);
+    try {
+      const blob = await loadExtensionRecording(ext);
+      downloadBlob(blob, `${safeFilename(ext.name)}.${extFor(ext.mime)}`);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  let primary: React.ReactNode;
+  if (ended) {
+    primary = (
+      <Button size="sm" variant="danger" onClick={() => confirmDeleteLink(link.slug)}>
+        Delete
+      </Button>
+    );
+  } else if (where === 'elsewhere' && record) {
+    if (transfer?.kind === 'receiving') {
+      const pct = Math.min(
+        100,
+        Math.round((transfer.received / Math.max(1, transfer.total)) * 100),
+      );
+      primary = (
+        <Button size="sm" className="min-w-24" onClick={() => cancelGetVideo(row.id)}>
+          {pct}% · Cancel
+        </Button>
+      );
+    } else if (transfer?.kind === 'asking' || transfer?.kind === 'waiting') {
+      primary = (
+        <Button size="sm" className="min-w-24" onClick={() => cancelGetVideo(row.id)}>
+          Waiting · Cancel
+        </Button>
+      );
+    } else {
+      primary = (
+        <Button size="sm" variant="ink" className="min-w-24" onClick={() => void getVideo(record)}>
+          {transfer?.kind === 'failed' ? 'Try again' : 'Get video'}
+        </Button>
+      );
+    }
+  } else if (where === 'gone') {
+    primary = (
+      <Button size="sm" className="min-w-24" onClick={() => void report(askToDelete(row.id))}>
+        Remove
+      </Button>
+    );
+  } else if (link) {
+    primary = (
+      <Button size="sm" className="min-w-24" onClick={() => void copyLink(link.url)}>
+        Copy link
+      </Button>
+    );
+  } else if (where === 'extension') {
+    primary = (
+      <Button
+        size="sm"
+        variant="ink"
+        className="min-w-24"
+        disabled={busy}
+        onClick={() => void shareFromExtension()}
+      >
+        {session.status === 'signed-in' ? 'Share' : 'Share…'}
+      </Button>
+    );
+  } else if (rec) {
+    primary = (
+      <Button size="sm" variant="ink" className="min-w-24" onClick={onShare}>
+        {session.status === 'signed-in' ? 'Share' : 'Share…'}
+      </Button>
+    );
+  }
+
+  const note =
+    where === 'elsewhere' ? (
+      <span className={holderOnline ? 'text-ok' : 'text-warn'}>
+        {' · '}
+        {record?.holders.some((h) => h.kind === 'extension')
+          ? 'In the extension on another device'
+          : 'On another device'}
+        {holderOnline ? ', online' : ', offline'}
+      </span>
+    ) : where === 'gone' ? (
+      <span className="text-warn"> · Video no longer on this device</span>
+    ) : where === 'extension' ? (
+      <span> · In the Chrome extension</span>
+    ) : where === 'link' && !ended ? (
+      <span className="text-warn"> · Recorded in another browser</span>
+    ) : null;
+
   return (
     <article
       className={cx('rounded-[20px] border', open ? 'border-ink' : 'border-line')}
-      data-testid={rec ? 'recording-card' : 'link-row'}
-      data-id={rec?.id}
+      data-testid={where === 'link' ? 'link-row' : 'recording-card'}
+      data-id={where === 'link' ? undefined : row.id}
       data-slug={link?.slug}
+      data-where={where}
     >
       <div className="flex flex-wrap items-center gap-4 p-3.5">
-        {rec ? (
+        {playHref ? (
           <Link
-            href={`/library/${rec.id}`}
-            aria-label={`Play ${rec.name}, ${formatDuration(rec.durationMs)}${rec.markers.length ? `, ${rec.markers.length} marker${rec.markers.length === 1 ? '' : 's'}` : ''}`}
+            href={playHref}
+            aria-label={`Play ${row.name}, ${formatDuration(row.durationMs)}${markers ? `, ${markers} marker${markers === 1 ? '' : 's'}` : ''}`}
             className={cx(frame, 'group')}
           >
             {picture}
@@ -104,58 +250,51 @@ export function RecordingRow({
         )}
 
         <div className="min-w-0 flex-[1_1_180px] sm:flex-[1_1_240px]">
-          {rec ? (
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onBlur={async () => setName(await rename(rec, ended ? undefined : link, name))}
-              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-              maxLength={200}
-              aria-label="Recording name"
-              className="-mx-1 w-full rounded-md bg-transparent px-1 text-base font-semibold text-ellipsis"
-            />
-          ) : (
+          {where === 'link' || where === 'gone' ? (
             <p
               className={cx('truncate text-base font-semibold', ended && 'text-faint line-through')}
             >
               {title}
             </p>
+          ) : (
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => void saveName()}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+              maxLength={200}
+              aria-label="Recording name"
+              className="-mx-1 w-full rounded-md bg-transparent px-1 text-base font-semibold text-ellipsis"
+            />
           )}
           <p className="text-[13px] text-faint">
-            {shortDate(rec?.createdAt ?? link!.createdAt)} ·{' '}
-            {formatBytes(rec?.size ?? link!.sizeBytes)}
-            {rec && rec.markers.length > 0 && (
+            {shortDate(row.createdAt)} · {formatBytes(row.size)}
+            {markers > 0 && (
               <>
                 {' · '}
-                <MarkerIcon width={11} height={11} className="inline align-[-1px]" />{' '}
-                {rec.markers.length}
+                <MarkerIcon width={11} height={11} className="inline align-[-1px]" /> {markers}
               </>
             )}
-            {!rec && !ended && <span className="text-warn"> · Recorded in another browser</span>}
+            {note}
           </p>
+          {transfer?.kind === 'failed' && (
+            <p className="text-[13px] text-warn">{transfer.message}</p>
+          )}
+          {transfer?.kind === 'waiting' && !transfer.online && (
+            <p className="text-[13px] text-warn">
+              That device is offline. It will start when it comes back.
+            </p>
+          )}
         </div>
 
         <div className="flex w-full items-center gap-4 sm:w-auto">
           <span className={cx('w-16 text-[13px] font-semibold', online ? 'text-ok' : 'text-faint')}>
-            {state}
+            {where === 'elsewhere' || where === 'gone' ? '' : state}
           </span>
           <span className="mr-auto w-20 text-[13px] tabular-nums text-faint sm:mr-0">
             {link ? `${link.viewCount} view${link.viewCount === 1 ? '' : 's'}` : ''}
           </span>
-
-          {ended ? (
-            <Button size="sm" variant="danger" onClick={() => confirmDeleteLink(link.slug)}>
-              Delete
-            </Button>
-          ) : link ? (
-            <Button size="sm" className="min-w-24" onClick={() => void copyLink(link.url)}>
-              Copy link
-            </Button>
-          ) : (
-            <Button size="sm" variant="ink" className="min-w-24" onClick={onShare}>
-              {session.status === 'signed-in' ? 'Share' : 'Share…'}
-            </Button>
-          )}
+          {primary}
           {!ended && (
             <button
               type="button"
@@ -187,7 +326,11 @@ export function RecordingRow({
               <span className="flex items-center gap-2 text-muted">
                 Expires <ExpirySelect link={link} />
               </span>
-              <LinkSwitches link={link} local={!!rec} className="flex items-center gap-2.5" />
+              <LinkSwitches
+                link={link}
+                local={!!rec || !!ext}
+                className="flex items-center gap-2.5"
+              />
               <input
                 readOnly
                 value={link.url}
@@ -198,31 +341,50 @@ export function RecordingRow({
               />
             </>
           )}
+          {rec && session.status === 'signed-in' && (
+            <span
+              className="flex items-center gap-2.5 text-muted"
+              title="Only the name, date, length and a small picture go to your account. The video stays here."
+            >
+              <span className="font-medium">Show on my other devices</span>
+              <Switch
+                label={`Show ${rec.name} on my other devices`}
+                checked={isOnOtherDevices(record)}
+                onChange={(v) => void report(setOnOtherDevices(rec, v))}
+              />
+            </span>
+          )}
           <div className="ml-auto flex flex-wrap gap-2">
-            {rec && (
-              <>
-                <Link
-                  href={`/library/${rec.id}`}
-                  className="inline-flex h-8 items-center rounded-full border border-line bg-surface px-3.5 text-[13px] font-semibold hover:bg-raised"
-                >
-                  Open
-                </Link>
-                <Button size="sm" className="bg-surface" onClick={() => download(rec)}>
-                  Download
-                </Button>
-              </>
+            {playHref && (
+              <Link
+                href={playHref}
+                className="inline-flex h-8 items-center rounded-full border border-line bg-surface px-3.5 text-[13px] font-semibold hover:bg-raised"
+              >
+                Open
+              </Link>
             )}
-            {link && !rec && (
+            {rec && (
+              <Button size="sm" className="bg-surface" onClick={() => download(rec)}>
+                Download
+              </Button>
+            )}
+            {ext && (
+              <Button
+                size="sm"
+                className="bg-surface"
+                disabled={busy}
+                onClick={() => void downloadExtension()}
+              >
+                Download
+              </Button>
+            )}
+            {link && !rec && !ext && (
               <Button
                 size="sm"
                 className="bg-surface"
                 onClick={() => {
                   const next = window.prompt('Rename link', link.title)?.trim();
-                  if (next) {
-                    void updateLink(link.slug, { title: next }).catch((e: Error) =>
-                      toast(e.message, 'error'),
-                    );
-                  }
+                  if (next) void report(updateLink(link.slug, { title: next }));
                 }}
               >
                 Rename
@@ -241,11 +403,40 @@ export function RecordingRow({
               >
                 Delete
               </Button>
-            ) : (
-              <Button size="sm" variant="danger" onClick={() => confirmDeleteLink(link!.slug)}>
+            ) : ext ? (
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  const message = link
+                    ? 'Delete this recording from the Chrome extension? Its link stops working. This cannot be undone.'
+                    : 'Delete this recording from the Chrome extension? This cannot be undone.';
+                  if (window.confirm(message)) void report(deleteExtensionRecording(ext.id));
+                }}
+              >
+                Delete
+              </Button>
+            ) : where === 'elsewhere' ? (
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Delete this recording from the device that has it? It will be removed next time that device is online. This cannot be undone.',
+                    )
+                  )
+                    void report(askToDelete(row.id));
+                }}
+              >
+                Delete
+              </Button>
+            ) : link ? (
+              <Button size="sm" variant="danger" onClick={() => confirmDeleteLink(link.slug)}>
                 Delete link
               </Button>
-            )}
+            ) : null}
           </div>
         </div>
       )}
