@@ -60,7 +60,7 @@ test('an agent records a demo with markers over MCP and exports it', async ({ br
     await app.getByLabel('Port').fill(String(BRIDGE_PORT));
     await app.getByRole('button', { name: 'Pair this browser' }).click();
     await expect(app.getByTestId('bridge-status')).toHaveAttribute('data-status', 'connected');
-    await expect(app.getByTestId('bridge-chip')).toContainText('connected');
+    await expect(app.getByTestId('bridge-chip')).toHaveAttribute('data-status', 'connected');
 
     expect(textOf(await call('cuecast_status'))).toContain('Connected and ready to record');
 

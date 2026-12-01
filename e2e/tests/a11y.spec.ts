@@ -28,7 +28,7 @@ test('landing, empty library, privacy and terms', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /Your agent records/ })).toBeVisible();
   await audit(page, 'landing');
   await page.goto('/library');
-  await expect(page.getByRole('heading', { name: 'Record the next demo.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   await expect(page.getByText(/No recordings yet/)).toBeVisible();
   await audit(page, 'library empty');
   for (const [path, heading] of [

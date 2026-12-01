@@ -13,7 +13,7 @@ test('records a tab signed out and plays it back from the library', async ({ bro
 
   const app = await ctx.newPage();
   await app.goto('/library');
-  await expect(app.getByRole('heading', { name: 'Record the next demo.' })).toBeVisible();
+  await expect(app.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
 
   await app.getByRole('button', { name: 'Start recording' }).click();
   await expect(app.getByText('Recording', { exact: true })).toBeVisible();
