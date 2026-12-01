@@ -7,6 +7,35 @@ import { z } from 'zod';
  */
 
 const recordingStateSchema = z.enum(['idle', 'starting', 'recording', 'paused', 'stopping']);
+const sourceSchema = z.enum(['mic', 'camera', 'system']);
+const sourcesSchema = z.object({
+  mic: z.boolean().nullable(),
+  camera: z.boolean().nullable(),
+  system: z.boolean().nullable(),
+});
+const resolutionSchema = z.enum(['original', '1080p', '720p']);
+const frameRateSchema = z.union([z.literal(30), z.literal(60)]);
+const qualitySchema = z.object({ resolution: resolutionSchema, frameRate: frameRateSchema });
+const deviceIdSchema = z.string().max(500);
+
+/** What to record with, as chosen on the toolbar. */
+export const recPrefsSchema = z.object({
+  mic: z.boolean(),
+  micDeviceId: deviceIdSchema.nullable(),
+  camera: z.boolean(),
+  systemAudio: z.boolean(),
+  resolution: resolutionSchema,
+  frameRate: frameRateSchema,
+});
+export type RecPrefs = z.infer<typeof recPrefsSchema>;
+
+export const setupSchema = z.object({
+  prefs: recPrefsSchema,
+  /** What Chrome has already allowed the extension to use. */
+  allowed: z.object({ mic: z.boolean(), camera: z.boolean() }),
+  microphones: z.array(z.object({ id: z.string(), label: z.string() })),
+});
+export type Setup = z.infer<typeof setupSchema>;
 
 /** What the offscreen document reports to the popup, library and badge. */
 export const extStateSchema = z.object({
@@ -16,6 +45,8 @@ export const extStateSchema = z.object({
   agent: z.string().nullable(),
   bridge: z.enum(['unpaired', 'connecting', 'connected', 'unreachable', 'bad-token']),
   hostedLinks: z.number(),
+  /** The running recording's microphone, camera and shared sound. */
+  sources: sourcesSchema.optional(),
 });
 export type ExtState = z.infer<typeof extStateSchema>;
 
@@ -31,8 +62,15 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
     canRequestAudio: z.boolean().optional(),
     audio: z.boolean(),
     mic: z.boolean(),
+    /** Microphone and quality default to the saved choices. The camera is off unless asked for. */
+    micDeviceId: deviceIdSchema.optional(),
+    camera: z.boolean().optional(),
+    quality: qualitySchema.optional(),
     title: z.string().max(200).optional(),
   }),
+  z.object({ type: z.literal('rec.source'), source: sourceSchema, on: z.boolean() }),
+  /** Camera pictures for the toolbar's preview. */
+  z.object({ type: z.literal('preview'), on: z.boolean() }),
   z.object({ type: z.literal('rec.pause') }),
   z.object({ type: z.literal('rec.resume') }),
   z.object({ type: z.literal('rec.stop') }),
@@ -52,8 +90,8 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('rec.marker'), label: z.string().max(200).optional() }),
   z.object({ type: z.literal('state') }),
-  /** Read, or set, the microphone choice the popup and the toolbar share. */
-  z.object({ type: z.literal('mic.pref'), on: z.boolean().optional() }),
+  /** Read, and maybe change, the choices of what to record with. */
+  z.object({ type: z.literal('prefs'), set: recPrefsSchema.partial().optional() }),
   z.object({ type: z.literal('share'), recordingId: z.string().min(1).max(64) }),
   /** Re-read links and hosting after sign-in, sign-out or a library change. */
   z.object({ type: z.literal('sync') }),
@@ -113,6 +151,8 @@ export const backgroundRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ensureOffscreen') }),
   /** E2E builds only: do what clicking the extension icon does on a tab. */
   z.object({ type: z.literal('e2e.toolbar'), tabId: z.number().int() }),
+  /** From the permission window, as it closes: Chrome just said yes. */
+  z.object({ type: z.literal('permission.granted'), device: z.enum(['mic', 'camera']) }),
   /** Push subscriptions live in the service worker; the offscreen sender asks for one here. */
   z.object({ type: z.literal('push.subscribe'), key: z.string().min(20).max(200) }),
 ]);
@@ -121,12 +161,21 @@ export type BackgroundRequest = z.infer<typeof backgroundRequestSchema>;
 /** What the in-page toolbar may ask for. It runs inside other people's pages, so this is all. */
 export const toolbarRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello') }),
-  z.object({ type: z.literal('mic'), on: z.boolean() }),
+  z.object({ type: z.literal('prefs'), set: recPrefsSchema.partial() }),
+  /** Opens the page where Chrome asks for the microphone or the camera. */
+  z.object({ type: z.literal('allow'), device: z.enum(['mic', 'camera']) }),
   /** `floating`: the controls are already floating, so no controls window is needed. */
-  z.object({ type: z.literal('record'), mic: z.boolean(), floating: z.boolean() }),
+  z.object({ type: z.literal('record'), floating: z.boolean() }),
   z.object({ type: z.literal('floating'), value: z.boolean() }),
-  /** Widen the floating window (`open`) or narrow it again. */
-  z.object({ type: z.literal('widen'), open: z.boolean(), screenLeft: z.number().int() }),
+  /** Grow the floating window for its second row, or shrink it again. */
+  z.object({
+    type: z.literal('resize'),
+    height: z.number().int().min(40).max(200),
+    down: z.boolean(),
+  }),
+  z.object({ type: z.literal('source'), source: sourceSchema, on: z.boolean() }),
+  /** The toolbar shows, or stops showing, the camera preview. */
+  z.object({ type: z.literal('preview'), on: z.boolean() }),
   z.object({
     type: z.literal('control'),
     action: z.enum(['pause', 'resume', 'marker', 'stop', 'discard']),
@@ -138,20 +187,30 @@ export const toolbarRequestSchema = z.discriminatedUnion('type', [
 export type ToolbarRequest = z.infer<typeof toolbarRequestSchema>;
 
 export type ToolbarEvent =
-  | { type: 'mic'; mic: boolean; allowed: boolean }
+  | { type: 'setup'; setup: Setup }
+  /** One picture of the camera preview, a base64 JPEG. */
+  | { type: 'frame'; data: string }
+  /** Chrome said yes in the permission window. Whether it lasts shows once that has closed. */
+  | { type: 'granted'; device: 'mic' | 'camera' }
+  /** The camera couldn't be opened for the preview. */
+  | { type: 'preview-failed' }
   | { type: 'state'; state: ExtState }
   /** How loud the recorded sound is right now, 0 to 1. */
   | { type: 'level'; level: number }
   /** Recording didn't start. No message: the person closed Chrome's share picker. */
   | { type: 'failed'; message: string | null };
 
+export const frameSchema = z.object({
+  target: z.literal('ui'),
+  type: z.literal('frame'),
+  data: z.string().max(400_000),
+});
+
 export const levelSchema = z.object({
   target: z.literal('ui'),
   type: z.literal('level'),
   level: z.number().min(0).max(1),
 });
-
-export const micPrefSchema = z.object({ mic: z.boolean(), allowed: z.boolean() });
 
 export const authStatusSchema = z.object({ user: meSchema.nullable() });
 
@@ -162,7 +221,8 @@ export type Envelope =
   | ({ target: 'offscreen' } & OffscreenRequest)
   | ({ target: 'background' } & BackgroundRequest)
   | { target: 'ui'; type: 'state'; state: ExtState }
-  | { target: 'ui'; type: 'level'; level: number };
+  | { target: 'ui'; type: 'level'; level: number }
+  | { target: 'ui'; type: 'frame'; data: string };
 
 /** Sends to one context and unwraps the reply, throwing on errors. */
 export async function call<T>(msg: Envelope): Promise<T> {

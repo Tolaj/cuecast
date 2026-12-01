@@ -1,4 +1,5 @@
 import {
+  NO_SOURCES,
   RecordingStore,
   ScreenRecorder,
   baseMime,
@@ -7,9 +8,13 @@ import {
   makeThumbnail,
   type CaptureSource,
   type RecordingResult,
+  type SourceName,
+  type Sources,
   type StoredRecording,
+  type VideoQuality,
 } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
+import { readPrefs } from './prefs';
 
 /**
  * The extension's recorder. Recordings live in the extension's own IndexedDB (separate from the
@@ -32,9 +37,16 @@ export interface RecordingStatus {
   elapsedMs: number;
   markers: Marker[];
   agent: string | null;
+  sources: Sources;
 }
 
-let status: RecordingStatus = { state: 'idle', elapsedMs: 0, markers: [], agent: null };
+let status: RecordingStatus = {
+  state: 'idle',
+  elapsedMs: 0,
+  markers: [],
+  agent: null,
+  sources: NO_SOURCES,
+};
 let onChange: (s: RecordingStatus) => void = () => {};
 let recorder: ScreenRecorder | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
@@ -104,6 +116,7 @@ function getRecorder(): ScreenRecorder {
         }, LEVEL_EVERY_MS);
       }
     },
+    onSourcesChange: (sources) => set({ sources }),
     onChunk: (chunk, index) => {
       const c = crash;
       const r = recorder;
@@ -118,7 +131,7 @@ function getRecorder(): ScreenRecorder {
       pendingTitle = undefined;
       const c = crash;
       crash = null;
-      set({ markers: [], elapsedMs: 0, agent: null });
+      set({ markers: [], elapsedMs: 0, agent: null, sources: NO_SOURCES });
       if (discarding) {
         discarding = false;
         // Drop the crash copy too, so it isn't offered for recovery later.
@@ -162,6 +175,9 @@ export async function startRecording(opts: {
   canRequestAudio?: boolean | undefined;
   audio: boolean;
   mic: boolean;
+  micDeviceId?: string | undefined;
+  camera?: boolean | undefined;
+  quality?: VideoQuality | undefined;
   title?: string | undefined;
   agent?: string | undefined;
 }): Promise<void> {
@@ -172,7 +188,12 @@ export async function startRecording(opts: {
     // Desktop streams only carry audio if the user ticked "Share audio" in the picker.
     const wantAudio = opts.audio && (opts.streamKind !== 'desktop' || !!opts.canRequestAudio);
     const stream = await captureStream(opts.streamId, opts.streamKind, wantAudio);
+    const prefs = readPrefs();
+    const micDeviceId = opts.micDeviceId ?? prefs.micDeviceId;
     await r.start({
+      ...(micDeviceId ? { micDeviceId } : {}),
+      camera: !!opts.camera,
+      quality: opts.quality ?? { resolution: prefs.resolution, frameRate: prefs.frameRate },
       ...(opts.source ? { source: opts.source } : {}),
       systemAudio: opts.audio,
       mic: opts.mic,
@@ -216,7 +237,7 @@ export async function startRecording(opts: {
       })
       .catch(() => {}),
   };
-  set({ markers: [], agent: opts.agent ?? null });
+  set({ markers: [], agent: opts.agent ?? null, sources: r.sources });
 }
 
 function live(): ScreenRecorder {
@@ -239,6 +260,7 @@ export function addMarker(label?: string): Marker {
   return m;
 }
 
+export const setSource = (source: SourceName, on: boolean) => live().setSource(source, on);
 export const pauseRecording = () => live().pause();
 export const resumeRecording = () => live().resume();
 

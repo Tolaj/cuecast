@@ -11,18 +11,21 @@ import {
 import {
   backgroundRequestSchema,
   extStateSchema,
+  frameSchema,
   isFromWebPage,
   levelSchema,
   listen,
-  micPrefSchema,
+  setupSchema,
   toolbarRequestSchema,
   type Envelope,
   type ExtState,
+  type RecPrefs,
   type Reply,
   type ToolbarEvent,
   type ToolbarRequest,
 } from './shared/messages';
-import { widenFloating } from './shared/float-width';
+import { resizeFloating } from './shared/float-size';
+import { openPermissionWindow } from './shared/permission-window';
 
 /**
  * Service worker. It can't run MediaRecorder or WebRTC, so it only does what needs extension APIs:
@@ -343,6 +346,9 @@ listen(
       case 'ensureOffscreen':
         await ensureOffscreen();
         return true;
+      case 'permission.granted':
+        for (const port of toolbars) tell(port, { type: 'granted', device: msg.device });
+        return true;
       case 'push.subscribe':
         return subscribePush(msg.key);
       case 'e2e.toolbar':
@@ -409,7 +415,7 @@ worker.addEventListener('push', (event) => {
 // ---------- Floating controls ----------
 
 const CONTROLS_W = 272;
-const CONTROLS_H = 88;
+const CONTROLS_H = 140;
 let controlsBusy: Promise<void> = Promise.resolve();
 
 /**
@@ -461,6 +467,8 @@ function syncControlsWindow(live: boolean): Promise<void> {
 /** Every connected toolbar, and those whose controls are floating on top right now. */
 const toolbars = new Set<chrome.runtime.Port>();
 const floating = new Set<chrome.runtime.Port>();
+/** Toolbars showing the camera preview right now. */
+const previews = new Set<chrome.runtime.Port>();
 /** A recording is starting or running: the icon then opens the popup with its controls. */
 let busy = false;
 
@@ -521,38 +529,60 @@ function setFloating(port: chrome.runtime.Port, on: boolean): void {
   void refreshControls();
 }
 
-async function micPref(on?: boolean) {
-  return micPrefSchema.parse(
-    await toOffscreen({
-      target: 'offscreen',
-      type: 'mic.pref',
-      ...(on === undefined ? {} : { on }),
-    }),
+async function setup(set?: Partial<RecPrefs>) {
+  return setupSchema.parse(
+    await toOffscreen({ target: 'offscreen', type: 'prefs', ...(set ? { set } : {}) }),
   );
+}
+
+/** The camera runs for the preview only while some toolbar is showing it. */
+async function syncPreview(): Promise<void> {
+  try {
+    await toOffscreen({ target: 'offscreen', type: 'preview', on: previews.size > 0 });
+  } catch {
+    for (const port of previews) tell(port, { type: 'preview-failed' });
+  }
 }
 
 async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promise<void> {
   switch (msg.type) {
     case 'hello':
-      tell(port, { type: 'mic', ...(await micPref()) });
+      tell(port, { type: 'setup', setup: await setup() });
       return;
-    case 'mic': {
-      const pref = await micPref(msg.on);
-      // The recorder can't show Chrome's prompt, so a page of ours asks once.
-      if (pref.mic && !pref.allowed)
-        await chrome.tabs.create({ url: chrome.runtime.getURL('permission.html') });
-      tell(port, { type: 'mic', ...pref });
+    case 'prefs': {
+      const next = await setup(msg.set);
+      // The recorder can't show Chrome's prompt, so a window of ours asks once.
+      if (msg.set.mic && !next.allowed.mic) await openPermissionWindow('mic');
+      else if (msg.set.camera && !next.allowed.camera) await openPermissionWindow('camera');
+      tell(port, { type: 'setup', setup: next });
       return;
     }
+    case 'allow':
+      await openPermissionWindow(msg.device);
+      return;
     case 'record':
       if (msg.floating) floating.add(port);
       try {
-        // Chrome's share picker asks what to record, and whether to include its sound.
+        const { prefs, allowed } = await setup();
+        // Asked at the last moment: a one-time permission may have ended since the toolbar looked.
+        const missing =
+          prefs.mic && !allowed.mic ? 'mic' : prefs.camera && !allowed.camera ? 'camera' : null;
+        if (missing) {
+          await openPermissionWindow(missing);
+          const name = missing === 'mic' ? 'microphone' : 'camera';
+          throw new Error(
+            `Chrome hasn’t allowed the ${name}. Choose “Allow while visiting the site”, then press Record.`,
+          );
+        }
+        // Chrome's share picker asks what to record.
         await toOffscreen({
           target: 'offscreen',
           type: 'rec.start',
-          audio: true,
-          mic: msg.mic,
+          audio: prefs.systemAudio,
+          mic: prefs.mic,
+          camera: prefs.camera,
+          quality: { resolution: prefs.resolution, frameRate: prefs.frameRate },
+          ...(prefs.micDeviceId ? { micDeviceId: prefs.micDeviceId } : {}),
         });
       } catch (e) {
         floating.delete(port);
@@ -563,12 +593,25 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
     case 'floating':
       setFloating(port, msg.value);
       return;
-    case 'widen': {
+    case 'resize': {
       // Only ever the window this tab floated.
       const tabId = port.sender?.tab?.id;
-      if (tabId !== undefined) await widenFloating(tabId, msg.open, msg.screenLeft);
+      if (tabId !== undefined) await resizeFloating(tabId, msg);
       return;
     }
+    case 'preview':
+      if (msg.on) previews.add(port);
+      else previews.delete(port);
+      await syncPreview();
+      return;
+    case 'source':
+      await toOffscreen({
+        target: 'offscreen',
+        type: 'rec.source',
+        source: msg.source,
+        on: msg.on,
+      });
+      return;
     case 'control':
       await toOffscreen({ target: 'offscreen', type: `rec.${msg.action}` });
       return;
@@ -590,8 +633,17 @@ chrome.runtime.onConnect.addListener((port) => {
   // Leaving the page closes its floating window; bring the controls window back.
   port.onDisconnect.addListener(() => {
     toolbars.delete(port);
+    if (previews.delete(port)) void syncPreview();
     if (floating.delete(port)) void refreshControls();
   });
+});
+
+// Camera preview pictures go on to the toolbars showing them.
+chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
+  if ((raw as { type?: unknown })?.type !== 'frame' || isFromWebPage(sender)) return false;
+  const msg = frameSchema.safeParse(raw);
+  if (msg.success) for (const port of previews) tell(port, { type: 'frame', data: msg.data.data });
+  return false;
 });
 
 // The sound level goes on to whichever page's controls are floating.

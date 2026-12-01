@@ -1,11 +1,13 @@
 import { formatDuration } from '@cuecast/core';
-import { RECORDER_FLOAT_SIZE, RecorderWidget } from '@cuecast/ui';
+import { RECORDER_SIZE, RecorderWidget } from '@cuecast/ui';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { NARROW, screenLeft, widenFloating } from '../shared/float-width';
+import { planResize, resizeFloating } from '../shared/float-size';
 import { call, levelSchema } from '../shared/messages';
 import { useExtState } from '../ui/hooks';
 import '../ui/styles.css';
+
+const FLOAT_HEIGHTS = { closed: RECORDER_SIZE.height, open: RECORDER_SIZE.openHeight };
 
 /** Chrome's Document Picture-in-Picture: a small window that stays above every other window. */
 interface DocumentPip {
@@ -37,9 +39,15 @@ function Controls({ onFirstClick, floating }: { onFirstClick?: () => void; float
     chrome.runtime.onMessage.addListener(onMessage);
     return () => chrome.runtime.onMessage.removeListener(onMessage);
   }, []);
-  const widen = async (open: boolean) => {
+  const [growsDown, setGrowsDown] = useState(false);
+  const down = useRef(false);
+  const resize = async (open: boolean) => {
+    if (!floating) return;
+    const plan = planResize(floating, open, FLOAT_HEIGHTS, down.current);
+    down.current = plan.down;
+    setGrowsDown(plan.down);
     const tab = await chrome.tabs.getCurrent();
-    if (floating && tab?.id !== undefined) await widenFloating(tab.id, open, screenLeft(floating));
+    if (tab?.id !== undefined) await resizeFloating(tab.id, plan);
   };
   const state =
     s.recording === 'recording' || s.recording === 'paused'
@@ -65,8 +73,14 @@ function Controls({ onFirstClick, floating }: { onFirstClick?: () => void; float
         onDiscard={() => send('rec.discard')}
         onStop={() => send('rec.stop')}
         getLevel={() => level.current}
-        widens={!!floating}
-        onOpenChange={floating ? (open) => void widen(open) : undefined}
+        sources={s.sources}
+        onSource={(source, on) =>
+          void call({ target: 'offscreen', type: 'rec.source', source, on }).catch(() => {})
+        }
+        // The separate controls window keeps one size, so it shows everything.
+        alwaysOpen={!floating}
+        growsDown={growsDown}
+        onOpenChange={floating ? (open) => void resize(open) : undefined}
         className="h-screen"
       />
     </div>
@@ -84,8 +98,8 @@ function App() {
     pinning = true;
     const pip = await pipApi
       .requestWindow({
-        width: NARROW,
-        height: RECORDER_FLOAT_SIZE.height,
+        width: RECORDER_SIZE.width,
+        height: RECORDER_SIZE.height,
         preferInitialWindowPlacement: true,
       })
       .finally(() => {

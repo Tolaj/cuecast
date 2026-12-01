@@ -1,6 +1,8 @@
 import { E2E } from '../shared/config';
 import { listen, offscreenRequestSchema, type ExtState } from '../shared/messages';
 import { bridgeStatus, connectBridge, onBridgeChange, pair, unpair } from './bridge';
+import { readSetup, writePrefs } from './prefs';
+import { startPreview, stopPreview } from './preview';
 import {
   addMarker,
   getRecordingStatus,
@@ -8,6 +10,7 @@ import {
   onRecordingLevel,
   pauseRecording,
   resumeRecording,
+  setSource,
   startRecording,
   stopRecording,
   discardRecording,
@@ -34,6 +37,7 @@ function state(): ExtState {
     agent: r.agent,
     bridge: bridgeStatus(),
     hostedLinks: hostedCount(),
+    sources: r.sources,
   };
 }
 
@@ -55,7 +59,18 @@ onSenderChange(broadcast);
 listen('offscreen', offscreenRequestSchema, async (msg) => {
   switch (msg.type) {
     case 'rec.start':
+      stopPreview();
       await startRecording(msg);
+      return state();
+    case 'preview':
+      if (msg.on) {
+        await startPreview((data) => {
+          chrome.runtime.sendMessage({ target: 'ui', type: 'frame', data }).catch(() => {});
+        });
+      } else stopPreview();
+      return true;
+    case 'rec.source':
+      await setSource(msg.source, msg.on);
       return state();
     case 'rec.pause':
       pauseRecording();
@@ -95,17 +110,9 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
       return state();
     case 'state':
       return state();
-    case 'mic.pref': {
-      // The same localStorage key the popup uses; every extension page shares it.
-      if (msg.on !== undefined) localStorage.setItem('cuecast:pref:mic', msg.on ? '1' : '0');
-      const status = await navigator.permissions
-        .query({ name: 'microphone' as PermissionName })
-        .catch(() => null);
-      return {
-        mic: localStorage.getItem('cuecast:pref:mic') === '1',
-        allowed: status?.state === 'granted',
-      };
-    }
+    case 'prefs':
+      if (msg.set) writePrefs(msg.set);
+      return readSetup();
     case 'share': {
       const link = await shareRecording(msg.recordingId);
       return { url: link.url, slug: link.slug };

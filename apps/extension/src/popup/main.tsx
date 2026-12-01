@@ -4,6 +4,7 @@ import { Button, Logo, MarkerIcon, PauseIcon, PlayIcon, cx, Skeleton } from '@cu
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN, WEB_ORIGIN } from '../shared/config';
+import { openPermissionWindow } from '../shared/permission-window';
 import { call, type ExtState } from '../shared/messages';
 import { Pairing } from '../ui/pairing';
 import { useAuth, useExtState, useObjectUrl, usePref, useRecordings } from '../ui/hooks';
@@ -38,8 +39,7 @@ async function micGranted(): Promise<boolean> {
 }
 
 function openMicPermission() {
-  void chrome.tabs.create({ url: chrome.runtime.getURL('permission.html') });
-  window.close();
+  void openPermissionWindow('mic').finally(() => window.close());
 }
 
 function Popup() {
