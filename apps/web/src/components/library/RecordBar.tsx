@@ -72,25 +72,8 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           computer. You can still watch shared links here.
         </p>
       )}
-      {/* What to record and the button on top; what to record it with underneath. */}
+      {/* One big button; what to record and what to record it with are small choices underneath. */}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2">
-        <div role="radiogroup" aria-label="What to record" className="flex gap-0.5">
-          {SOURCES.map((s) => (
-            <button
-              key={s.value}
-              type="button"
-              role="radio"
-              aria-checked={source === s.value}
-              onClick={() => setSource(s.value)}
-              className={cx(
-                'h-10 rounded-full px-4 text-[13px] font-semibold',
-                source === s.value ? 'bg-ink text-bg' : 'text-muted hover:text-ink',
-              )}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
         <button
           type="button"
           disabled={!recorder.supported || starting}
@@ -111,7 +94,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
             await started;
             setStarting(false);
           }}
-          className="ml-auto inline-flex h-11 items-center gap-2.5 rounded-full bg-ink px-6 text-sm font-semibold text-bg hover:opacity-85 disabled:opacity-50"
+          className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-ink px-6 text-[15px] font-semibold text-bg hover:opacity-85 disabled:opacity-50"
         >
           {starting ? (
             <Spinner />
@@ -121,6 +104,22 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           Start recording
         </button>
         <div className="flex basis-full flex-wrap items-center gap-2 border-t border-line pt-2">
+          <ChoiceMenu
+            label="What to record"
+            short="Record"
+            summary={SOURCES.find((o) => o.value === source)?.label ?? 'Tab'}
+            groups={[
+              {
+                title: 'What to record',
+                choices: SOURCES.map((o) => ({
+                  key: o.value,
+                  label: o.label,
+                  checked: o.value === source,
+                  onSelect: () => setSource(o.value),
+                })),
+              },
+            ]}
+          />
           {input('Tab and system audio', 'Audio', prefs.systemAudio, (systemAudio) =>
             update({ systemAudio }),
           )}

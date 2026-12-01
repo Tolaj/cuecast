@@ -219,7 +219,11 @@ test('sound left out at the start can be added from the floating controls', asyn
     };
   });
   await app.goto('/library');
-  await app.getByRole('radio', { name: 'Screen' }).click();
+  await app
+    .getByRole('button', { name: /^Record/ })
+    .filter({ hasText: 'Tab' })
+    .click();
+  await app.getByRole('menuitemradio', { name: 'Screen' }).click();
   await app.getByRole('switch', { name: 'Tab and system audio' }).click();
   const opened = ctx.waitForEvent('page');
   await app.getByRole('button', { name: 'Start recording' }).click();
