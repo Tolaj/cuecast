@@ -64,6 +64,8 @@ test('viewer sees offline, then connects on its own when the sender comes online
   const { id, slug, sha256 } = await seedAndShare(sender, 256 * 1024, 'Comes online later');
 
   // Turn "keep sharing" off: the link stays valid but nobody is hosting it.
+  const more = sender.getByRole('button', { name: 'More for Comes online later' });
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
   await sender.getByRole('switch', { name: 'Keep sharing: Comes online later' }).click();
   await expect.poll(async () => (await linkFromApi(sender, slug))?.online).toBe(false);
 
