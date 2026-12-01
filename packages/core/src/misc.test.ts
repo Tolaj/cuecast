@@ -4,7 +4,7 @@ import { extFor, formatBytes, formatDuration, randomId, safeFilename } from './f
 import { MIME_CANDIDATES, baseMime, pickMime } from './mime';
 import { bubbleRect } from './camera';
 import { DEFAULT_QUALITY, toQuality, videoBitrate, videoConstraints } from './quality';
-import { soundLevel } from './recorder';
+import { shareBoxAudio, soundLevel } from './recorder';
 import { RecordingStore, type StoredRecording } from './store';
 
 describe('recording quality', () => {
@@ -26,6 +26,22 @@ describe('recording quality', () => {
   it('ignores saved values it no longer knows', () => {
     expect(toQuality('4k', '24')).toEqual(DEFAULT_QUALITY);
     expect(toQuality('720p', '60')).toEqual({ resolution: '720p', frameRate: 60 });
+  });
+});
+
+describe('share box sound', () => {
+  it('starts with the audio switch on when sound is wanted, and offers none when not', () => {
+    expect(shareBoxAudio(true)).toEqual({
+      audio: true,
+      systemAudio: 'include',
+      windowAudio: 'system',
+      audioSelection: 'preferred',
+    });
+    expect(shareBoxAudio(false)).toEqual({
+      audio: false,
+      systemAudio: 'exclude',
+      windowAudio: 'exclude',
+    });
   });
 });
 

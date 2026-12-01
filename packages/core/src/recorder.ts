@@ -92,6 +92,19 @@ function rawInput(stream: MediaStream): AudioInput {
   return input;
 }
 
+/**
+ * Chrome's share box. With sound wanted, its audio switch starts on, in every tab of the box that
+ * can share sound; without, there is no switch. Browsers ignore the hints they don't know.
+ */
+export function shareBoxAudio(wanted: boolean): object {
+  return wanted
+    ? { audio: true, systemAudio: 'include', windowAudio: 'system', audioSelection: 'preferred' }
+    : { audio: false, systemAudio: 'exclude', windowAudio: 'exclude' };
+}
+
+/** What the share box may show, whatever is wanted. Non-standard Chrome hints. */
+const SHARE_BOX = { selfBrowserSurface: 'exclude', surfaceSwitching: 'include' };
+
 const DISPLAY_SURFACE: Record<CaptureSource, string> = {
   tab: 'browser',
   window: 'window',
@@ -204,13 +217,8 @@ export class ScreenRecorder {
           ...videoConstraints(quality),
           ...(opts.source ? { displaySurface: DISPLAY_SURFACE[opts.source] } : {}),
         },
-        audio: !!opts.systemAudio,
-        // Non-standard Chrome hints. Unknown keys are ignored by other browsers.
-        ...({
-          selfBrowserSurface: 'exclude',
-          surfaceSwitching: 'include',
-          systemAudio: opts.systemAudio ? 'include' : 'exclude',
-        } as object),
+        ...SHARE_BOX,
+        ...shareBoxAudio(!!opts.systemAudio),
       }));
     this.streams.push(display);
     // A stream captured elsewhere hasn't had the quality applied yet.
@@ -312,6 +320,9 @@ export class ScreenRecorder {
       else composite.setCamera(camera);
     } else if (this.inputs[source]) {
       this.inputs[source].set(on);
+    } else if (source === 'system') {
+      if (!on) return;
+      await this.addSharedSound();
     } else if (source === 'mic' && on && this.mix) {
       const mix = this.mix;
       const stream = await this.openMic();
@@ -319,6 +330,40 @@ export class ScreenRecorder {
       else this.inputs.mic = this.connect(stream, mix);
     }
     this.events.onSourcesChange?.(this.sources);
+  }
+
+  /**
+   * Sound for a recording that started without it: Chrome's share box opens again, and only the
+   * sound of what is picked joins the recording. The picture stays as it was. Throws when the box
+   * is closed or its audio switch is off.
+   */
+  private async addSharedSound(): Promise<void> {
+    const mix = this.mix;
+    if (!mix) throw new Error('This recording can’t take more sound');
+    // The box opens on what is being recorded: entire screen, window or tab.
+    const surface = this.videoTrack?.getSettings().displaySurface;
+    const share = await navigator.mediaDevices.getDisplayMedia({
+      video: surface ? { displaySurface: surface } : true,
+      ...SHARE_BOX,
+      ...shareBoxAudio(true),
+    });
+    for (const t of share.getVideoTracks()) t.stop();
+    const track = share.getAudioTracks()[0];
+    // The recording may have ended while the box was open.
+    if (!track || this.mix !== mix) {
+      for (const t of share.getTracks()) t.stop();
+      if (!track) throw new Error('No sound was shared');
+      return;
+    }
+    this.streams.push(share);
+    const input = this.connect(new MediaStream([track]), mix);
+    this.inputs.system = input;
+    // "Stop sharing" on this second share takes the sound away again.
+    track.addEventListener('ended', () => {
+      if (this.inputs.system !== input) return;
+      this.inputs.system = null;
+      this.events.onSourcesChange?.(this.sources);
+    });
   }
 
   addMarker(label: string): Marker {
