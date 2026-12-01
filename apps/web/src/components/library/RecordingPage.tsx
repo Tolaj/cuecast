@@ -9,7 +9,7 @@ import {
   type StoredRecording,
 } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
-import { Button, Chip, Skeleton, cx } from '@cuecast/ui';
+import { Button, Chip, PencilIcon, Skeleton, cx } from '@cuecast/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -91,27 +91,27 @@ function Recording({ rec }: { rec: StoredRecording }) {
   const link = sender.links.find((l) => l.localRecordingId === rec.id && l.status === 'active');
 
   return (
-    <AppFrame
-      title="Recording"
-      back={{ href: '/library', label: 'Library' }}
-      actions={
-        <>
-          <Button onClick={() => nameRef.current?.select()}>Rename</Button>
-          <Button onClick={() => download(rec)}>Download</Button>
-        </>
-      }
-    >
+    <AppFrame title="Recording" back={{ href: '/library', label: 'Library' }}>
       <div className="mb-5">
-        <input
-          ref={nameRef}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={async () => setName(await rename(rec, link, name))}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          maxLength={200}
-          aria-label="Recording name"
-          className="-mx-1 w-full rounded-md bg-transparent px-1 text-2xl font-bold tracking-[-0.04em] text-ellipsis sm:text-3xl"
-        />
+        {/* Click the title to rename it: the pencil says so. */}
+        <div className="group relative">
+          <input
+            ref={nameRef}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={async () => setName(await rename(rec, link, name))}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            maxLength={200}
+            aria-label="Recording name"
+            title="Click to rename"
+            className="-mx-3 w-[calc(100%+1.5rem)] rounded-2xl bg-transparent px-3 py-1 pr-12 text-2xl font-bold tracking-[-0.04em] text-ellipsis hover:bg-surface focus:bg-surface sm:text-3xl"
+          />
+          <PencilIcon
+            width={20}
+            height={20}
+            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-faint group-hover:text-ink"
+          />
+        </div>
         <p className="mt-1 text-muted">
           {new Date(rec.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}{' '}
           · {formatDuration(rec.durationMs)} · {formatBytes(rec.size)}
@@ -211,7 +211,7 @@ function SharePanel({ rec }: { rec: StoredRecording }) {
   return (
     <section
       aria-label="Sharing"
-      className="min-w-0 flex-[999_1_560px] overflow-hidden rounded-card border border-line"
+      className="min-w-0 flex-[999_1_560px] overflow-hidden rounded-card border border-line bg-surface"
     >
       <div className="flex flex-col gap-3.5 px-6 py-5">
         <div className="flex items-baseline justify-between">
@@ -289,6 +289,9 @@ function SharePanel({ rec }: { rec: StoredRecording }) {
               Revoke link
             </Button>
           )}
+          <Button size="sm" onClick={() => download(rec)}>
+            Download
+          </Button>
           {deleteButton}
         </div>
       </div>
@@ -399,20 +402,7 @@ export function ExtensionRecordingPage({ id }: { id: string }) {
 
   const missing = ext.installed === false || (ext.installed && !rec && !ext.error);
   return (
-    <AppFrame
-      title="Recording"
-      back={{ href: '/library', label: 'Library' }}
-      actions={
-        rec &&
-        blob && (
-          <Button
-            onClick={() => downloadBlob(blob, `${safeFilename(rec.name)}.${extFor(rec.mime)}`)}
-          >
-            Download
-          </Button>
-        )
-      }
-    >
+    <AppFrame title="Recording" back={{ href: '/library', label: 'Library' }}>
       {rec ? (
         <div className="mb-5">
           <h2 className="truncate text-2xl font-bold tracking-[-0.04em] sm:text-3xl">{rec.name}</h2>
@@ -479,13 +469,23 @@ export function ExtensionRecordingPage({ id }: { id: string }) {
             currentMs={playback.currentMs}
             onSeek={playback.seek}
           />
-          <p className="basis-full text-sm text-muted">
-            This video stays in the Cuecast extension. Share, rename or delete it from the{' '}
-            <Link href="/library" className="font-medium text-ink underline underline-offset-4">
-              library
-            </Link>
-            .
-          </p>
+          <div className="flex basis-full flex-wrap items-center justify-between gap-3 text-sm text-muted">
+            <p>
+              This video stays in the Cuecast extension. Share, rename or delete it from the{' '}
+              <Link href="/library" className="font-medium text-ink underline underline-offset-4">
+                library
+              </Link>
+              .
+            </p>
+            {blob && (
+              <Button
+                size="sm"
+                onClick={() => downloadBlob(blob, `${safeFilename(rec.name)}.${extFor(rec.mime)}`)}
+              >
+                Download
+              </Button>
+            )}
+          </div>
         </section>
       )}
     </AppFrame>
