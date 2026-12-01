@@ -1,5 +1,5 @@
 import type { Marker } from '@cuecast/protocol';
-import { CameraComposite, isCameraSupported } from './camera';
+import { BOTTOM_LEFT, CameraComposite, isCameraSupported, type BubblePosition } from './camera';
 import { baseMime, pickMime } from './mime';
 import { DEFAULT_QUALITY, videoBitrate, videoConstraints, type VideoQuality } from './quality';
 
@@ -15,6 +15,13 @@ export type Sources = Record<SourceName, boolean | null>;
 
 export const NO_SOURCES: Sources = { mic: null, system: null, camera: null };
 
+/** What is being recorded: its size, and whether it is a tab, a window or a screen. */
+export interface Picture {
+  width: number;
+  height: number;
+  surface: string | null;
+}
+
 export interface StartOptions {
   /** A hint for the browser picker. The user can still choose a different surface. */
   source?: CaptureSource;
@@ -24,6 +31,11 @@ export interface StartOptions {
   micDeviceId?: string;
   /** Draw the camera in a corner of the recording. Chrome and Edge only. */
   camera?: boolean;
+  /**
+   * Where the camera's circle starts. Bottom left unless given. A function is asked once the
+   * first frame shows what is being recorded and how large it is.
+   */
+  cameraPosition?: BubblePosition | ((picture: Picture) => BubblePosition);
   quality?: VideoQuality;
   videoBitsPerSecond?: number;
   /**
@@ -61,6 +73,8 @@ export interface RecorderEvents {
   onError?: (error: Error) => void;
   /** The microphone, shared sound or camera was switched. */
   onSourcesChange?: (sources: Sources) => void;
+  /** `picture` is now known, or has a new size. */
+  onPictureChange?: () => void;
 }
 
 /**
@@ -202,6 +216,43 @@ export class ScreenRecorder {
     return this.composite?.track ?? this.videoTrack;
   }
 
+  /** The camera of the running recording, as it comes in. Null while it is off. */
+  get cameraTrack(): MediaStreamTrack | null {
+    return this._state === 'idle' ? null : (this.composite?.cameraTrack ?? null);
+  }
+
+  /**
+   * The size of the recorded picture and what is being captured. Null when not recording, and
+   * until the first frame says how large it really is.
+   */
+  get picture(): Picture | null {
+    return this._state === 'idle' ? null : this.captured();
+  }
+
+  private captured(): Picture | null {
+    const settings = this.videoTrack?.getSettings();
+    // Chrome's settings can differ from the frames at first, so the frames are asked.
+    const size = this.composite ? this.composite.size : settings;
+    if (!size?.width || !size.height) return null;
+    const { width, height } = size;
+    return { width, height, surface: settings?.displaySurface ?? null };
+  }
+
+  /** Where the camera's circle is drawn. Null when not recording. */
+  get cameraPosition(): BubblePosition | null {
+    return this._state === 'idle' ? null : (this.composite?.position ?? null);
+  }
+
+  /** Draws what is being recorded, without the camera, `width` wide. False if it can't. */
+  drawScreen(canvas: OffscreenCanvas, width: number): boolean {
+    return this._state !== 'idle' && !!this.composite?.drawScreen(canvas, width);
+  }
+
+  /** Moves the camera's circle, in the recording from the next frame on. */
+  setCameraPosition(position: BubblePosition): void {
+    if (this.composite) this.composite.position = position;
+  }
+
   /**
    * Prompts for a surface and starts recording.
    * Rejects with a DOMException named NotAllowedError / AbortError when the user cancels the picker.
@@ -243,8 +294,20 @@ export class ScreenRecorder {
     const video = display.getVideoTracks()[0];
     this.cameraBlocked = false;
     // Set up for every recording where it can be: the camera may be switched on later.
+    let place = opts.cameraPosition;
     this.composite =
-      video && isCameraSupported() ? new CameraComposite(video, quality.frameRate) : null;
+      video && isCameraSupported()
+        ? new CameraComposite(video, quality.frameRate, () => {
+            // Before the frame is drawn, so the circle is in its place from the first one.
+            const picture = this.captured();
+            if (typeof place === 'function' && picture) {
+              this.setCameraPosition(place(picture));
+              place = undefined;
+            }
+            this.events.onPictureChange?.();
+          })
+        : null;
+    this.setCameraPosition(typeof place === 'object' ? place : BOTTOM_LEFT);
     if (opts.camera) {
       try {
         if (!this.composite) throw new Error('No camera support');

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { extFor, formatBytes, formatDuration, randomId, safeFilename } from './format';
 import { MIME_CANDIDATES, baseMime, pickMime } from './mime';
-import { bubbleRect } from './camera';
+import { COVER, bubblePosition, bubbleRect, captureStage, placeCircle } from './camera';
 import { DEFAULT_QUALITY, toQuality, videoBitrate, videoConstraints } from './quality';
 import { shareBoxAudio, soundLevel } from './recorder';
 import { RecordingStore, type StoredRecording } from './store';
@@ -49,6 +49,91 @@ describe('camera circle', () => {
   it('sits in the bottom left corner, sized to the shorter side', () => {
     expect(bubbleRect(1920, 1080)).toEqual({ x: 32, y: 789, size: 259 });
     expect(bubbleRect(500, 1000)).toEqual({ x: 15, y: 865, size: 120 });
+  });
+
+  it('moves anywhere inside the picture and no further', () => {
+    expect(bubbleRect(1920, 1080, { x: 1, y: 0 })).toEqual({ x: 1629, y: 32, size: 259 });
+    expect(bubbleRect(1920, 1080, { x: 7, y: -1 })).toEqual({ x: 1629, y: 32, size: 259 });
+    const at = { x: 0.25, y: 0.6 };
+    const { x, y } = bubbleRect(1920, 1080, at);
+    expect(bubblePosition(1920, 1080, x, y).x).toBeCloseTo(at.x, 2);
+    expect(bubblePosition(1920, 1080, x, y).y).toBeCloseTo(at.y, 2);
+    expect(bubblePosition(1920, 1080, -500, 5000)).toEqual({ x: 0, y: 1 });
+  });
+});
+
+describe('where the recorded picture lies on a page', () => {
+  const view = {
+    innerWidth: 1200,
+    innerHeight: 700,
+    outerWidth: 1200,
+    outerHeight: 800,
+    screenX: 100,
+    screenY: 50,
+    screen: { width: 1600, height: 1000 },
+  };
+
+  it('is the page itself for a recorded tab', () => {
+    expect(captureStage('browser', { width: 2400, height: 1400 }, view)).toEqual({
+      left: 0,
+      top: 0,
+      width: 1200,
+      height: 700,
+    });
+  });
+
+  it('is the whole screen, reaching beyond the page', () => {
+    expect(captureStage('monitor', { width: 3200, height: 2000 }, view)).toEqual({
+      left: -100,
+      top: -150,
+      width: 1600,
+      height: 1000,
+    });
+  });
+
+  it('is the browser window, bars included', () => {
+    expect(captureStage('window', { width: 2400, height: 1600 }, view)).toEqual({
+      left: 0,
+      top: -100,
+      width: 1200,
+      height: 800,
+    });
+  });
+
+  it('allows for a zoomed page', () => {
+    const zoomed = { ...view, innerWidth: 600, innerHeight: 350 };
+    expect(captureStage('monitor', { width: 1600, height: 1000 }, zoomed, 2)).toEqual({
+      left: -50,
+      top: -75,
+      width: 800,
+      height: 500,
+    });
+  });
+
+  it('records the circle where, and as large as, the page showed it', () => {
+    const spot = { circle: { left: 21, top: 511, size: 168 }, view };
+    for (const [surface, width, height] of [
+      ['browser', 2400, 1400],
+      ['monitor', 3200, 2000],
+      ['window', 2400, 1600],
+    ] as const) {
+      const picture = { width, height, surface };
+      const at = placeCircle(picture, spot);
+      const drawn = bubbleRect(width, height, at);
+      // Back in the page's pixels, it is the same circle, a touch larger.
+      const stage = captureStage(surface, picture, view);
+      const scale = width / stage.width;
+      const middle = (corner: number, start: number) => start + (corner + drawn.size / 2) / scale;
+      expect(drawn.size / scale).toBeCloseTo(168 * COVER, 0);
+      expect(Math.abs(middle(drawn.x, stage.left) - 105)).toBeLessThan(2.5);
+      expect(Math.abs(middle(drawn.y, stage.top) - 595)).toBeLessThan(2.5);
+    }
+  });
+
+  it('falls back to the page for some other screen or window', () => {
+    expect(captureStage('window', { width: 900, height: 900 }, view).width).toBe(1200);
+    expect(captureStage('monitor', { width: 2560, height: 1080 }, view).width).toBe(1200);
+    expect(captureStage('monitor', null, view).height).toBe(700);
   });
 });
 
