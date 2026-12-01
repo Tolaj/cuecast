@@ -23,8 +23,10 @@ import { CameraPreview, drawFrame } from './CameraPreview';
 import { Menu, type MenuGroup } from './Menu';
 
 const KEEP_AWAKE_MS = 20_000;
-/** How often to ask again while waiting for Chrome's permission. */
+/** How often to check that Chrome still allows what is switched on. */
 const ASK_AGAIN_MS = 2_000;
+/** A permission that goes this soon after being given was "Allow this time". */
+const ONE_TIME_WITHIN_MS = 30_000;
 /** How often the preview says it is still being watched. */
 const STILL_WATCHING_MS = 10_000;
 const HEIGHTS = { closed: RECORDER_SIZE.height, open: RECORDER_SIZE.openHeight };
@@ -44,7 +46,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   const down = useRef(false);
   const preview = useRef<HTMLCanvasElement>(null);
   /** Chrome said yes for this a moment ago. If it doesn't stay, it was "Allow this time". */
-  const granted = useRef<'mic' | 'camera' | null>(null);
+  const granted = useRef<{ device: 'mic' | 'camera'; at: number } | null>(null);
   /** `starting` until the first picture arrives. */
   const [picture, setPicture] = useState<'starting' | 'live' | 'failed'>('starting');
   const [error, setError] = useState<string | null>(null);
@@ -71,22 +73,26 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
       const canvas = preview.current;
       if (canvas) void drawFrame(canvas, e.data).then(() => setPicture('live'));
     } else if (e.type === 'granted') {
-      granted.current = e.device;
+      granted.current = { device: e.device, at: Date.now() };
     } else if (e.type === 'preview-failed') {
       setPicture('failed');
     } else if (e.type === 'level') {
       level.current = e.level;
     } else if (e.type === 'setup') {
       setSetup(e.setup);
-      const { prefs, allowed } = e.setup;
-      const lost = granted.current;
-      if (lost && !allowed[lost]) {
+      const recent = granted.current;
+      if (!recent || Date.now() - recent.at > ONE_TIME_WITHIN_MS) {
+        // Nothing to follow up.
+      } else if (e.setup.allowed[recent.device]) {
+        setError(null);
+      } else {
         granted.current = null;
-        const name = lost === 'mic' ? 'microphone' : 'camera';
+        const name = recent.device === 'mic' ? 'microphone' : 'camera';
+        post({ type: 'prefs', set: { [recent.device]: false } });
         setError(
-          `“Allow this time” ended when that window closed, so the ${name} is off. Click its button and choose “Allow while visiting the site”.`,
+          `“Allow this time” ended when that window closed, so the ${name} is off. To use it, click its button and choose “Allow while visiting the site”.`,
         );
-      } else if ((!prefs.mic || allowed.mic) && (!prefs.camera || allowed.camera)) setError(null);
+      }
     } else if (e.type === 'failed') {
       closeFloat();
       setSession(false);
@@ -156,12 +162,9 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   }, [menu]);
 
   const prefs = setup?.prefs;
-  // Chosen, but Chrome hasn't allowed it: it isn't really on.
-  const micWaiting = !!prefs?.mic && !setup?.allowed.mic;
-  const cameraWaiting = !!prefs?.camera && !setup?.allowed.camera;
-  const micOn = !!prefs?.mic && !micWaiting;
-  const cameraOn = !!prefs?.camera && !cameraWaiting;
-  const waitingFor = cameraWaiting ? 'camera' : micWaiting ? 'microphone' : null;
+  // On means chosen and allowed. Record takes what is on, and nothing else.
+  const micOn = !!prefs?.mic && !!setup?.allowed.mic;
+  const cameraOn = !!prefs?.camera && !!setup?.allowed.camera;
 
   // You see yourself before recording. Once it starts, the camera is drawn into the video, and a
   // second picture on the page would be recorded too.
@@ -191,20 +194,24 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   }, [session, prefs?.mic, prefs?.camera, post]);
 
   const choose = (set: Partial<RecPrefs>) => {
+    setError(null);
     // Shown at once; the extension's answer confirms it.
     setSetup((s) => s && { ...s, prefs: { ...s.prefs, ...set } });
     post({ type: 'prefs', set });
   };
 
-  const record = async () => {
-    if (micWaiting || cameraWaiting) {
-      post({ type: 'allow', device: micWaiting ? 'mic' : 'camera' });
-      const name = micWaiting ? 'microphone' : 'camera';
-      setError(
-        `In the window that opened, choose “Allow while visiting the site” for the ${name}, then press Record.`,
-      );
-      return;
+  /** The microphone and camera buttons. Not yet allowed: ask, and it turns on if Chrome says yes. */
+  const toggle = (device: 'mic' | 'camera') => {
+    const on = device === 'mic' ? micOn : cameraOn;
+    if (on) choose({ [device]: false });
+    else if (setup?.allowed[device]) choose({ [device]: true });
+    else {
+      setError(null);
+      post({ type: 'allow', device });
     }
+  };
+
+  const record = async () => {
     setMenu(null);
     setError(null);
     started.current = false;
@@ -286,13 +293,13 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
           : microphones.map((m) => ({
               key: m.id,
               label: m.label,
-              checked: !!prefs?.mic && m.id === chosen?.id,
+              checked: micOn && m.id === chosen?.id,
               onSelect: () => choose({ mic: true, micDeviceId: m.id }),
             }))),
         {
           key: 'none',
           label: 'No microphone',
-          checked: !prefs?.mic,
+          checked: !micOn,
           onSelect: () => choose({ mic: false }),
         },
       ],
@@ -325,10 +332,9 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   return (
     <>
       {previewing && <CameraPreview ref={preview} picture={picture} />}
-      {!menu && (error || waitingFor) && (
+      {error && !menu && (
         <p className="note" role="alert">
-          {error ??
-            `Chrome hasn’t allowed the ${waitingFor} yet. Click its button and choose “Allow while visiting the site”.`}
+          {error}
         </p>
       )}
       {menu && (
@@ -360,9 +366,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
             aria-label="Microphone"
             aria-pressed={micOn}
             title={micOn ? 'Microphone on' : 'Microphone off'}
-            onClick={() =>
-              micWaiting ? post({ type: 'allow', device: 'mic' }) : choose({ mic: !prefs?.mic })
-            }
+            onClick={() => toggle('mic')}
           >
             {micOn ? <MicIcon /> : <MicOffIcon />}
           </button>
@@ -388,11 +392,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
           aria-label="Camera"
           aria-pressed={cameraOn}
           title={cameraOn ? 'Camera on' : 'Camera off'}
-          onClick={() =>
-            cameraWaiting
-              ? post({ type: 'allow', device: 'camera' })
-              : choose({ camera: !prefs?.camera })
-          }
+          onClick={() => toggle('camera')}
         >
           {cameraOn ? <CameraIcon /> : <CameraOffIcon />}
         </button>

@@ -346,9 +346,15 @@ listen(
       case 'ensureOffscreen':
         await ensureOffscreen();
         return true;
-      case 'permission.granted':
-        for (const port of toolbars) tell(port, { type: 'granted', device: msg.device });
+      case 'permission.granted': {
+        // They asked for it and Chrome said yes: switch it on.
+        const next = await setup({ [msg.device]: true });
+        for (const port of toolbars) {
+          tell(port, { type: 'granted', device: msg.device });
+          tell(port, { type: 'setup', setup: next });
+        }
         return true;
+      }
       case 'push.subscribe':
         return subscribePush(msg.key);
       case 'e2e.toolbar':
@@ -549,38 +555,25 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
     case 'hello':
       tell(port, { type: 'setup', setup: await setup() });
       return;
-    case 'prefs': {
-      const next = await setup(msg.set);
-      // The recorder can't show Chrome's prompt, so a window of ours asks once.
-      if (msg.set.mic && !next.allowed.mic) await openPermissionWindow('mic');
-      else if (msg.set.camera && !next.allowed.camera) await openPermissionWindow('camera');
-      tell(port, { type: 'setup', setup: next });
+    case 'prefs':
+      tell(port, { type: 'setup', setup: await setup(msg.set) });
       return;
-    }
     case 'allow':
+      // The recorder can't show Chrome's prompt, so a window of ours asks once.
       await openPermissionWindow(msg.device);
       return;
     case 'record':
       if (msg.floating) floating.add(port);
       try {
         const { prefs, allowed } = await setup();
-        // Asked at the last moment: a one-time permission may have ended since the toolbar looked.
-        const missing =
-          prefs.mic && !allowed.mic ? 'mic' : prefs.camera && !allowed.camera ? 'camera' : null;
-        if (missing) {
-          await openPermissionWindow(missing);
-          const name = missing === 'mic' ? 'microphone' : 'camera';
-          throw new Error(
-            `Chrome hasn’t allowed the ${name}. Choose “Allow while visiting the site”, then press Record.`,
-          );
-        }
         // Chrome's share picker asks what to record.
         await toOffscreen({
           target: 'offscreen',
           type: 'rec.start',
           audio: prefs.systemAudio,
-          mic: prefs.mic,
-          camera: prefs.camera,
+          // Record never asks for permission: what isn't allowed is simply left out.
+          mic: prefs.mic && allowed.mic,
+          camera: prefs.camera && allowed.camera,
           quality: { resolution: prefs.resolution, frameRate: prefs.frameRate },
           ...(prefs.micDeviceId ? { micDeviceId: prefs.micDeviceId } : {}),
         });

@@ -129,13 +129,14 @@ function Popup() {
 function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) {
   const [audio, setAudio] = usePref('audio', true);
   const [mic, setMic] = usePref('mic', false);
-  const [micAllowed, setMicAllowed] = useState(true);
-  useEffect(() => {
-    if (mic) void micGranted().then(setMicAllowed);
-  }, [mic]);
+  const [micAllowed, setMicAllowed] = useState(false);
+  useEffect(() => void micGranted().then(setMicAllowed), []);
+  // On means chosen and allowed, as on the toolbar.
+  const micOn = mic && micAllowed;
   const toggleMic = async (on: boolean) => {
-    setMic(on);
+    // Not yet allowed: ask. It is switched on if Chrome says yes.
     if (on && !(await micGranted())) openMicPermission();
+    else setMic(on);
   };
   const [source, setSourceState] = useState<Source>(() => {
     const saved = localStorage.getItem('cuecast:source');
@@ -147,17 +148,13 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
   };
   const record = () =>
     run(async () => {
-      if (mic && !(await micGranted())) {
-        openMicPermission();
-        return;
-      }
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       await call({
         target: 'background',
         type: 'record',
         source,
         audio,
-        mic,
+        mic: micOn,
         ...(tab?.id ? { tabId: tab.id } : {}),
       });
     });
@@ -195,7 +192,7 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
         {(
           [
             ['Tab and system audio', 'Audio', audio, setAudio],
-            ['Microphone', 'Mic', mic, (on: boolean) => void toggleMic(on)],
+            ['Microphone', 'Mic', micOn, (on: boolean) => void toggleMic(on)],
           ] as const
         ).map(([label, short, on, set]) => (
           <button
@@ -211,18 +208,6 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
           </button>
         ))}
       </div>
-      {mic && !micAllowed && (
-        <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted">
-          Chrome needs your OK once before Cuecast can use the microphone.{' '}
-          <button
-            type="button"
-            onClick={openMicPermission}
-            className="font-medium text-ink underline underline-offset-2"
-          >
-            Allow microphone
-          </button>
-        </p>
-      )}
     </>
   );
 }
