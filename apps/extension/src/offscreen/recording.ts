@@ -103,7 +103,8 @@ async function persist(
 function getRecorder(): ScreenRecorder {
   recorder ??= new ScreenRecorder({
     onStateChange: (state) => {
-      set({ state });
+      // Together: "recording" with the sources not yet known would read as "no sound".
+      set({ state, sources: recorder?.sources ?? NO_SOURCES });
       if (ticker) clearInterval(ticker);
       ticker = null;
       if (state === 'recording') ticker = setInterval(() => set({}), 1000);

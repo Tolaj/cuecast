@@ -75,7 +75,10 @@ function Controls({ onFirstClick, floating }: { onFirstClick?: () => void; float
         getLevel={() => level.current}
         sources={s.sources}
         onSource={(source, on) =>
-          void call({ target: 'offscreen', type: 'rec.source', source, on }).catch(() => {})
+          call({ target: 'offscreen', type: 'rec.source', source, on }).then(
+            () => true,
+            () => false,
+          )
         }
         // The separate controls window keeps one size, so it shows everything.
         alwaysOpen={!floating}

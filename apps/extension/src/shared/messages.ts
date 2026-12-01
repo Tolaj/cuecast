@@ -192,6 +192,8 @@ export type ToolbarEvent =
   | { type: 'frame'; data: string }
   /** Chrome said yes in the permission window. Whether it lasts shows once that has closed. */
   | { type: 'granted'; device: 'mic' | 'camera' }
+  /** Whether a switch on the floating controls took effect. */
+  | { type: 'source-result'; source: 'mic' | 'camera' | 'system'; ok: boolean }
   /** The camera couldn't be opened for the preview. */
   | { type: 'preview-failed' }
   | { type: 'state'; state: ExtState }

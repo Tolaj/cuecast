@@ -597,14 +597,19 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
       else previews.delete(port);
       await syncPreview();
       return;
-    case 'source':
-      await toOffscreen({
+    case 'source': {
+      const ok = await toOffscreen({
         target: 'offscreen',
         type: 'rec.source',
         source: msg.source,
         on: msg.on,
-      });
+      }).then(
+        () => true,
+        () => false,
+      );
+      tell(port, { type: 'source-result', source: msg.source, ok });
       return;
+    }
     case 'control':
       await toOffscreen({ target: 'offscreen', type: `rec.${msg.action}` });
       return;

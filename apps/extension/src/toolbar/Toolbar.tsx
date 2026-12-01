@@ -7,6 +7,7 @@ import {
   LibraryIcon,
   MicIcon,
   MicOffIcon,
+  NO_SOUND_WARNING,
   RECORDER_SIZE,
   RecorderWidget,
   SpeakerIcon,
@@ -57,6 +58,10 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
   const port = useRef<chrome.runtime.Port | null>(null);
   const float = useRef<Window | null>(null);
   const started = useRef(false);
+  /** The recording that is starting was meant to have the screen's sound. */
+  const wantsSound = useRef(false);
+  /** Switches on the floating controls that haven't answered yet. */
+  const switching = useRef(new Map<string, (ok: boolean) => void>());
   /** The latest sound level, read by the indicator on its own clock. */
   const level = useRef(0);
 
@@ -74,6 +79,9 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
       if (canvas) void drawFrame(canvas, e.data).then(() => setPicture('live'));
     } else if (e.type === 'granted') {
       granted.current = { device: e.device, at: Date.now() };
+    } else if (e.type === 'source-result') {
+      switching.current.get(e.source)?.(e.ok);
+      switching.current.delete(e.source);
     } else if (e.type === 'preview-failed') {
       setPicture('failed');
     } else if (e.type === 'level') {
@@ -239,6 +247,7 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
     setSession(true);
     down.current = false;
     setGrowsDown(false);
+    wantsSound.current = prefs?.systemAudio ?? true;
     post({ type: 'record', floating: !!win });
   };
 
@@ -261,7 +270,17 @@ export function Toolbar({ onClose }: { onClose: () => void }) {
             onStop={control('stop')}
             getLevel={() => level.current}
             sources={state?.sources}
-            onSource={(source, on) => post({ type: 'source', source, on })}
+            onSource={(source, on) =>
+              new Promise<boolean>((resolve) => {
+                switching.current.set(source, resolve);
+                post({ type: 'source', source, on });
+              })
+            }
+            warning={
+              wantsSound.current && r === 'recording' && state?.sources?.system === null
+                ? NO_SOUND_WARNING
+                : undefined
+            }
             growsDown={growsDown}
             onOpenChange={(open) => {
               const plan = planResize(pip, open, HEIGHTS, down.current);
