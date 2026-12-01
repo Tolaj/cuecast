@@ -162,3 +162,30 @@ export const OpenIcon = (p: IconProps) => (
     <path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" />
   </svg>
 );
+export const CameraIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />
+    <path d="M15.5 10.5l5.5-3v9l-5.5-3" />
+  </svg>
+);
+export const CameraOffIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />
+    <path d="M15.5 10.5l5.5-3v9l-5.5-3M4 4l16 16" />
+  </svg>
+);
+export const SpeakerIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+  </svg>
+);
+export const SpeakerOffIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM4 4l16 16" />
+  </svg>
+);
+export const ChevronDownIcon = (p: IconProps) => (
+  <svg {...base({ strokeWidth: 2.2, ...p })}>
+    <path d="M7 10l5 5 5-5" />
+  </svg>
+);
