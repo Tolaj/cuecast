@@ -56,23 +56,14 @@ export function AppFrame({
           <Sidebar />
         </Suspense>
         <div className="flex min-w-0 flex-col">
-          <TopBar />
+          <TopBar page={back ? { back, title } : undefined} />
           <main
             id="main"
             tabIndex={-1}
             className="mx-auto w-full max-w-[1180px] flex-1 px-4 pb-12 pt-2 outline-none sm:px-8"
           >
-            {showTitle ? (
+            {showTitle && !back ? (
               <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-                {back && (
-                  <Link
-                    href={back.href}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full pr-2 text-[13px] font-medium text-muted hover:text-ink"
-                  >
-                    <ArrowLeftIcon width={16} height={16} />
-                    {back.label}
-                  </Link>
-                )}
                 <h1 className="min-w-0 truncate text-2xl font-bold tracking-[-0.03em]">{title}</h1>
                 {actions && (
                   <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
@@ -191,27 +182,41 @@ function Nav() {
 }
 
 /** Search on the left; the record button and your account on the right. */
-function TopBar() {
+function TopBar({ page }: { page?: { back: { href: string; label: string }; title: ReactNode } }) {
   const search = useSearch();
   const pathname = usePathname();
   const router = useRouter();
   return (
     <header className="flex items-center gap-3 px-4 py-4 sm:px-8 sm:py-6">
-      <label className="relative min-w-0 max-w-[440px] flex-1">
-        <span className="sr-only">Search recordings</span>
-        <SearchIcon className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            // Searching from another page takes you to the library, where the results are.
-            if (e.target.value && pathname !== '/library') router.push('/library');
-          }}
-          placeholder="Search"
-          className="h-11 w-full rounded-full bg-surface pl-11 pr-4 text-sm placeholder:text-faint"
-        />
-      </label>
+      {page ? (
+        // A page inside a page: where you came from and where you are, in place of the search.
+        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-5">
+          <Link
+            href={page.back.href}
+            className="inline-flex shrink-0 items-center gap-2 text-[15px] font-medium text-muted hover:text-ink"
+          >
+            <ArrowLeftIcon width={18} height={18} />
+            {page.back.label}
+          </Link>
+          <h1 className="min-w-0 truncate text-2xl font-bold tracking-[-0.03em]">{page.title}</h1>
+        </div>
+      ) : (
+        <label className="relative min-w-0 max-w-[440px] flex-1">
+          <span className="sr-only">Search recordings</span>
+          <SearchIcon className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              // Searching from another page takes you to the library, where the results are.
+              if (e.target.value && pathname !== '/library') router.push('/library');
+            }}
+            placeholder="Search"
+            className="h-11 w-full rounded-full bg-surface pl-11 pr-4 text-sm placeholder:text-faint"
+          />
+        </label>
+      )}
       <div className="ml-auto flex items-center gap-3">
         <RecordButton />
         <UserMenu />
