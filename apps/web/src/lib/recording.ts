@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  BOTTOM_LEFT,
   NO_SOURCES,
   ScreenRecorder,
   baseMime,
@@ -10,7 +11,9 @@ import {
   extFor,
   makeThumbnail,
   safeFilename,
+  type BubblePosition,
   type CaptureSource,
+  type Picture,
   type RecorderState,
   type RecordingResult,
   type SourceName,
@@ -22,7 +25,7 @@ import type { Marker } from '@cuecast/protocol';
 import { NO_SOUND_WARNING } from '@cuecast/ui';
 import { useSyncExternalStore } from 'react';
 import { saveRecording, store } from './library';
-import { loadPrefs } from './recording-prefs';
+import { loadPrefs, saveCameraPosition } from './recording-prefs';
 import { toast } from './toast';
 
 /**
@@ -51,6 +54,10 @@ export interface RecordingSnapshot {
   agent: string | null;
   /** The microphone, camera and shared sound of the running recording. */
   sources: Sources;
+  /** The recorded picture's size, once known. */
+  picture: Picture | null;
+  /** Where the camera's circle is drawn in it. */
+  cameraPosition: BubblePosition;
   /** The screen's sound was asked for and the browser didn't give it. */
   soundMissing: boolean;
   /** An agent asked to record but the browser needs a click on "Choose what to share". */
@@ -75,6 +82,8 @@ let snap: RecordingSnapshot = {
   markers: [],
   agent: null,
   sources: NO_SOURCES,
+  picture: null,
+  cameraPosition: BOTTOM_LEFT,
   soundMissing: false,
   pendingAgentStart: null,
 };
@@ -199,6 +208,7 @@ function getRecorder(): ScreenRecorder {
     },
     onChunk: writeChunk,
     onSourcesChange: (sources) => set({ sources }),
+    onPictureChange: () => set({ picture: recorder?.picture ?? null }),
     // Also fires when the browser's own "Stop sharing" bar ends the capture.
     onStop: (result) => {
       const title = pendingTitle;
@@ -208,6 +218,7 @@ function getRecorder(): ScreenRecorder {
         elapsedMs: 0,
         agent: null,
         sources: NO_SOURCES,
+        picture: null,
         soundMissing: false,
       });
       if (discarding) {
@@ -238,6 +249,17 @@ export function audioLevel(): number | null {
 /** The video being recorded right now, camera included, for a live preview. */
 export function liveVideoTrack(): MediaStreamTrack | null {
   return recorder?.previewTrack ?? null;
+}
+
+/** The captured screen without the camera, and the camera by itself, for moving it around. */
+export const liveScreenTrack = (): MediaStreamTrack | null => recorder?.videoTrack ?? null;
+export const liveCameraTrack = (): MediaStreamTrack | null => recorder?.cameraTrack ?? null;
+
+/** Moves the camera's circle in the running recording, and remembers the place. */
+export function setCameraPosition(position: BubblePosition): void {
+  recorder?.setCameraPosition(position);
+  saveCameraPosition(position);
+  set({ cameraPosition: position });
 }
 
 const SOURCE_NAMES: Record<SourceName, string> = {
@@ -280,6 +302,7 @@ async function doStart(opts: StartOptions): Promise<void> {
       micDeviceId: opts.micDeviceId ?? prefs.micDeviceId ?? undefined,
       quality: opts.quality ?? prefs.quality,
       camera: !!opts.camera,
+      cameraPosition: prefs.cameraPosition,
     });
   } catch (e) {
     set({ state: 'idle' });
@@ -288,7 +311,15 @@ async function doStart(opts: StartOptions): Promise<void> {
   pendingTitle = opts.title;
   beginCrashSafety(r, opts.title);
   const soundMissing = opts.systemAudio && r.sources.system === null;
-  set({ markers: [], agent: opts.agent ?? null, sources: r.sources, soundMissing });
+  set({
+    markers: [],
+    agent: opts.agent ?? null,
+    sources: r.sources,
+    // The first frame may have arrived before the recording counted as started.
+    picture: r.picture,
+    cameraPosition: r.cameraPosition ?? loadPrefs().cameraPosition,
+    soundMissing,
+  });
   if (soundMissing) toast(NO_SOUND_WARNING, 'warn', 8000);
   if (r.micWasBlocked) toast('Microphone blocked. Recording without it.', 'warn');
   if (r.cameraWasBlocked) toast('Camera unavailable. Recording without it.', 'warn');

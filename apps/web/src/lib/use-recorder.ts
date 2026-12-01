@@ -1,7 +1,9 @@
 'use client';
 
 import type {
+  BubblePosition,
   CaptureSource,
+  Picture,
   RecorderState,
   SourceName,
   Sources,
@@ -15,6 +17,7 @@ import {
   isRecordingSupported,
   pauseRecording,
   resumeRecording,
+  setCameraPosition,
   setSource,
   startRecording,
   stopRecording,
@@ -37,6 +40,9 @@ export interface RecorderApi {
   supported: boolean;
   agent: string | null;
   sources: Sources;
+  picture: Picture | null;
+  cameraPosition: BubblePosition;
+  setCameraPosition: (position: BubblePosition) => void;
   soundMissing: boolean;
   setSource: (source: SourceName, on: boolean) => Promise<boolean>;
   start: (opts: RecorderOptions) => Promise<void>;
@@ -67,6 +73,9 @@ export function useRecorder(): RecorderApi {
     markers: snap.markers,
     agent: snap.agent,
     sources: snap.sources,
+    picture: snap.picture,
+    cameraPosition: snap.cameraPosition,
+    setCameraPosition,
     soundMissing: snap.soundMissing,
     setSource,
     supported,

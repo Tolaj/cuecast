@@ -1,6 +1,12 @@
 'use client';
 
-import { DEFAULT_QUALITY, toQuality, type VideoQuality } from '@cuecast/core';
+import {
+  BOTTOM_LEFT,
+  DEFAULT_QUALITY,
+  toQuality,
+  type BubblePosition,
+  type VideoQuality,
+} from '@cuecast/core';
 import { useCallback, useEffect, useState } from 'react';
 
 /** What to record with, remembered in this browser. */
@@ -10,6 +16,8 @@ export interface RecordingPrefs {
   /** Null: the browser's default microphone. */
   micDeviceId: string | null;
   camera: boolean;
+  /** Where the camera's circle was last put. */
+  cameraPosition: BubblePosition;
   quality: VideoQuality;
 }
 
@@ -19,8 +27,11 @@ const DEFAULT_PREFS: RecordingPrefs = {
   mic: false,
   micDeviceId: null,
   camera: false,
+  cameraPosition: BOTTOM_LEFT,
   quality: DEFAULT_QUALITY,
 };
+
+const share = (n: unknown): n is number => typeof n === 'number' && n >= 0 && n <= 1;
 
 export function loadPrefs(): RecordingPrefs {
   try {
@@ -30,6 +41,10 @@ export function loadPrefs(): RecordingPrefs {
       mic: saved.mic ?? DEFAULT_PREFS.mic,
       micDeviceId: saved.micDeviceId ?? null,
       camera: saved.camera ?? DEFAULT_PREFS.camera,
+      cameraPosition:
+        share(saved.cameraPosition?.x) && share(saved.cameraPosition?.y)
+          ? saved.cameraPosition!
+          : DEFAULT_PREFS.cameraPosition,
       quality: toQuality(saved.quality?.resolution, saved.quality?.frameRate),
     };
   } catch {
@@ -37,17 +52,27 @@ export function loadPrefs(): RecordingPrefs {
   }
 }
 
+function savePrefs(prefs: RecordingPrefs): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(prefs));
+  } catch {
+    // Private windows may refuse to store it; the choice still holds until reload.
+  }
+}
+
+/** Moved while recording, outside the choices the record bar holds. */
+export function saveCameraPosition(cameraPosition: BubblePosition): void {
+  savePrefs({ ...loadPrefs(), cameraPosition });
+}
+
 export function useRecordingPrefs(): [RecordingPrefs, (patch: Partial<RecordingPrefs>) => void] {
   const [prefs, setPrefs] = useState(DEFAULT_PREFS);
   useEffect(() => setPrefs(loadPrefs()), []);
   const update = useCallback((patch: Partial<RecordingPrefs>) => {
     setPrefs((current) => {
-      const next = { ...current, ...patch };
-      try {
-        localStorage.setItem(KEY, JSON.stringify(next));
-      } catch {
-        // Private windows may refuse to store it; the choice still holds until reload.
-      }
+      // The camera may have been moved since these were read.
+      const next = { ...current, cameraPosition: loadPrefs().cameraPosition, ...patch };
+      savePrefs(next);
       return next;
     });
   }, []);

@@ -3,15 +3,16 @@
 import { formatDuration } from '@cuecast/core';
 import {
   FloatIcon,
+  MoveIcon,
   NO_SOUND_WARNING,
   RECORDER_SIZE,
   RecorderWidget,
   cx,
   type RecorderWidgetProps,
 } from '@cuecast/ui';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { audioLevel } from '@/lib/recording';
+import { audioLevel, liveCameraTrack, liveScreenTrack } from '@/lib/recording';
 import { useRecorder } from '@/lib/use-recorder';
 
 /** Chrome's Document Picture-in-Picture: a small window that stays above every other window. */
@@ -59,7 +60,7 @@ export async function openFloating(): Promise<void> {
   const mount = win.document.createElement('div');
   win.document.body.append(mount);
   const root = createRoot(mount);
-  root.render(<FloatingBar />);
+  root.render(<FloatingBar win={win} />);
   floating = { win, root };
   notify();
   win.addEventListener('pagehide', () => {
@@ -100,14 +101,93 @@ export function useWidget(): RecorderWidgetProps | null {
   };
 }
 
-/** What the floating window shows. It closes itself when the recording ends. */
-function FloatingBar() {
+/** A live track as a video, in whichever window it is rendered. */
+function Live({ track, className }: { track: MediaStreamTrack; className?: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.srcObject = new MediaStream([track]);
+    void v.play().catch(() => {});
+    return () => {
+      v.srcObject = null;
+    };
+  }, [track]);
+  return <video ref={ref} muted playsInline aria-hidden="true" className={className} />;
+}
+
+/**
+ * What the floating window shows. It closes itself when the recording ends. "Move camera" opens a
+ * frame with the recorded screen in small and your camera on it: a web page can resize this
+ * window only on a click, so it takes a button rather than pointing.
+ */
+function FloatingBar({ win }: { win: Window }) {
   const widget = useWidget();
+  const recorder = useRecorder();
+  const [moving, setMoving] = useState(false);
   // Closes when the recording ends, or when nothing was chosen to share.
   useEffect(() => {
     if (!widget) closeFloating();
   }, [widget]);
-  return widget ? <RecorderWidget {...widget} alwaysOpen className="h-screen" /> : null;
+  if (!widget) return null;
+
+  const { picture, sources } = recorder;
+  const screen = liveScreenTrack();
+  const camera = liveCameraTrack();
+  const movable = sources.camera === true && !!picture && !!screen && !!camera;
+  /** Must run in the click itself: that is what lets the page resize the window. */
+  const show = (frame: boolean) => {
+    win.resizeBy(0, frame ? RECORDER_SIZE.cameraHeight : -RECORDER_SIZE.cameraHeight);
+    setMoving(frame);
+  };
+
+  return (
+    <div
+      // The camera went off from elsewhere: the next click here takes the empty space back.
+      onClickCapture={() => {
+        if (moving && !movable) show(false);
+      }}
+    >
+      <RecorderWidget
+        {...widget}
+        alwaysOpen
+        className="h-screen"
+        onSource={(source, on) => {
+          if (source === 'camera' && !on && moving) show(false);
+          return widget.onSource?.(source, on);
+        }}
+        extra={
+          movable ? (
+            <button
+              type="button"
+              aria-label="Move camera"
+              aria-pressed={moving}
+              title="Move camera"
+              onClick={() => show(!moving)}
+              className={cx(
+                'grid h-7 w-7 shrink-0 place-items-center rounded-full hover:bg-ink/20',
+                moving ? 'bg-ink text-bg hover:bg-ink' : 'text-muted hover:text-ink',
+              )}
+            >
+              <MoveIcon width={16} height={16} />
+            </button>
+          ) : undefined
+        }
+        camera={
+          moving && movable
+            ? {
+                aspect: picture.width / picture.height,
+                position: recorder.cameraPosition,
+                onMove: recorder.setCameraPosition,
+                // Mirrored, as you're used to seeing yourself.
+                picture: <Live track={camera} className="-scale-x-100" />,
+                screen: <Live track={screen} className="object-cover" />,
+              }
+            : undefined
+        }
+      />
+    </div>
+  );
 }
 
 /**
