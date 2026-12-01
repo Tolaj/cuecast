@@ -18,9 +18,12 @@ import { SiteFooter } from './SiteFooter';
 export function AppShell({
   children,
   recording = false,
+  footer = true,
 }: {
   children: ReactNode;
   recording?: boolean;
+  /** The website's footer. The app pages have none. */
+  footer?: boolean;
 }) {
   // A recording keeps going when you move to another page, so every page guards against leaving.
   const { state } = useRecorder();
@@ -36,7 +39,7 @@ export function AppShell({
   return (
     <>
       {children}
-      <SiteFooter />
+      {footer && <SiteFooter />}
       <SharingIndicator recording={live} />
       <MiniRecorder />
       <AgentPickerPrompt />

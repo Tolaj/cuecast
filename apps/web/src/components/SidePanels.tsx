@@ -33,6 +33,31 @@ export function StorageLine() {
   );
 }
 
+/** Space used, as a thin bar for the menu. */
+export function StorageMeter() {
+  const [usage] = useStorage();
+  if (!usage) return null;
+  const share = Math.min(100, Math.max(1, Math.round((usage.usage / usage.quota) * 100)));
+  return (
+    <div className="px-2 text-xs text-muted" title="Recordings are kept in this browser">
+      <div className="mb-1.5 flex justify-between tabular-nums">
+        <span>On this device</span>
+        <span>{formatBytes(usage.usage)}</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Space used"
+        aria-valuenow={share}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="h-1 overflow-hidden rounded-full bg-line"
+      >
+        <div className="h-full rounded-full bg-ink" style={{ width: `${share}%` }} />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Asks the browser not to clear recordings when the disk fills up. Always visible, so people can
  * see whether their recordings are protected.
