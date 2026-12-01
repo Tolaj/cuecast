@@ -12,3 +12,5 @@ export const EXTENSION_VERSION = '0.1.0';
 export const E2E = import.meta.env.VITE_E2E === '1';
 /** The in-page toolbar talks to the service worker over a port with this name. */
 export const TOOLBAR_PORT = 'cuecast-toolbar';
+/** The website's bridge listens on a port with this name for changes to the recordings. */
+export const SITE_PORT = 'cuecast-site';

@@ -32,13 +32,25 @@ let links: Link[] = [];
 let host: ShareHost | null = null;
 let onChange: () => void = () => {};
 
+/** Stay reachable with no link, because other devices may ask for a recording kept here. */
+let standby = false;
+export function setStandby(on: boolean): void {
+  if (on === standby) return;
+  standby = on;
+  void sync();
+}
+
 export const onSenderChange = (fn: () => void) => {
   onChange = fn;
 };
 export const hostedCount = () => host?.slugs.length ?? 0;
 export const linkForRecording = (id: string) =>
   links.find(
-    (l) => l.localRecordingId === id && l.senderDeviceId === deviceId() && l.status === 'active',
+    (l) =>
+      l.kind === 'share' &&
+      l.localRecordingId === id &&
+      l.senderDeviceId === deviceId() &&
+      l.status === 'active',
   );
 
 let rtc: { config: RTCConfiguration; until: number } | null = null;
@@ -83,6 +95,8 @@ function getHost(): ShareHost {
     onUnauthenticated: async () => !!(await getAccessToken()),
     onStatus: () => onChange(),
     onLinkError: () => void sync(),
+    // Another of your devices asked for a recording: its private link is new to this one.
+    onUnknownSlug: () => void sync().then(() => host?.wake()),
   });
   return host;
 }
@@ -99,13 +113,14 @@ export async function sync(): Promise<void> {
     if (l.status !== 'active' || !l.keepSharing || l.senderDeviceId !== deviceId()) continue;
     if (await store.get(l.localRecordingId)) want.set(l.slug, l.localRecordingId);
   }
-  if (!want.size) {
+  if (!want.size && !standby) {
     host?.stop();
     host = null;
     onChange();
     return;
   }
   const h = getHost();
+  h.setStandby(standby);
   for (const slug of h.slugs) if (!want.has(slug)) h.unshare(slug);
   for (const [slug, recordingId] of want) {
     if (h.slugs.includes(slug)) continue;
@@ -161,9 +176,16 @@ export function shareRecording(recordingId: string): Promise<Link> {
 }
 
 /** Links made from this extension, newest first. */
-export const deviceLinks = (): Link[] => links.filter((l) => l.senderDeviceId === deviceId());
+export const deviceLinks = (): Link[] =>
+  links.filter((l) => l.kind === 'share' && l.senderDeviceId === deviceId());
 
 export async function setKeepSharing(slug: string, value: boolean): Promise<void> {
   await api(`/links/${slug}`, { method: 'PATCH', json: { keepSharing: value } });
+  await sync();
+}
+
+/** Keeps the title viewers see in step with a recording's name. */
+export async function setLinkTitle(slug: string, title: string): Promise<void> {
+  await api(`/links/${slug}`, { method: 'PATCH', json: { title } });
   await sync();
 }

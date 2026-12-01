@@ -1,9 +1,11 @@
+import { RecordingStore } from '@cuecast/core';
 import { tokenResponseSchema, meSchema, type Me } from '@cuecast/protocol';
 import { z } from 'zod';
 import {
   API_BASE,
   E2E,
   GOOGLE_CLIENT_ID,
+  SITE_PORT,
   TEST_LOGIN,
   TOOLBAR_PORT,
   WEB_ORIGIN,
@@ -327,6 +329,9 @@ listen(
       case 'site.list':
         return toOffscreen({ target: 'offscreen', type: 'site.list' });
       case 'site.chunk':
+      case 'site.rename':
+      case 'site.delete':
+      case 'site.share':
         return toOffscreen({ ...msg, target: 'offscreen' });
       case 'auth.signIn': {
         const user = await signInWithGoogle();
@@ -364,7 +369,7 @@ listen(
         return true;
     }
   },
-  ['site.list', 'site.chunk'],
+  ['site.list', 'site.chunk', 'site.rename', 'site.delete', 'site.share'],
 );
 
 /** The parts of the service worker scope we use (the DOM lib doesn't include worker types). */
@@ -646,7 +651,7 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
       await toOffscreen({ target: 'offscreen', type: `rec.${msg.action}` });
       return;
     case 'library':
-      await chrome.tabs.create({ url: chrome.runtime.getURL('library.html') });
+      await chrome.tabs.create({ url: `${WEB_ORIGIN}/library` });
       return;
     case 'ping':
       sessions.add(port);
@@ -654,7 +659,28 @@ async function onToolbar(port: chrome.runtime.Port, msg: ToolbarRequest): Promis
   }
 }
 
+// The website, when open, hears at once that a recording was saved, renamed or deleted.
+const sitePorts = new Set<chrome.runtime.Port>();
+new RecordingStore('cuecast').onChange(() => {
+  for (const port of sitePorts) {
+    try {
+      port.postMessage({ type: 'changed' });
+    } catch {
+      sitePorts.delete(port);
+    }
+  }
+});
+
 chrome.runtime.onConnect.addListener((port) => {
+  if (
+    port.name === SITE_PORT &&
+    port.sender?.id === chrome.runtime.id &&
+    port.sender.url?.startsWith(`${WEB_ORIGIN}/`)
+  ) {
+    sitePorts.add(port);
+    port.onDisconnect.addListener(() => sitePorts.delete(port));
+    return;
+  }
   if (port.name !== TOOLBAR_PORT || port.sender?.id !== chrome.runtime.id) return;
   toolbars.add(port);
   port.onMessage.addListener((raw: unknown) => {

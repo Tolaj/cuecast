@@ -3,6 +3,7 @@ import { listen, offscreenRequestSchema, type ExtState } from '../shared/message
 import { bridgeStatus, connectBridge, onBridgeChange, pair, unpair } from './bridge';
 import { answerFeed, closeFeed, setFeedTrack } from './feed';
 import { readPrefs, readSetup, writePrefs } from './prefs';
+import { answerEarlier, recordsStatus, startRecords, syncRecords } from './records';
 import {
   mirrorCamera,
   onPreviewCamera,
@@ -30,7 +31,9 @@ import {
 import {
   deviceLinks,
   hostedCount,
+  linkForRecording,
   onSenderChange,
+  setLinkTitle,
   setKeepSharing,
   shareRecording,
   sync,
@@ -160,11 +163,34 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
       return { url: link.url, slug: link.slug };
     }
     case 'signal.wake':
+      // The viewer may be one of your own devices asking for a video: its link is new to us.
+      await sync();
       await wake();
       return true;
     case 'sync':
       await sync();
+      void syncRecords();
       return state();
+    case 'site.rename': {
+      const rec = await store.update(msg.id, { name: msg.name });
+      if (!rec) throw new Error('That recording is no longer in the extension.');
+      const link = linkForRecording(msg.id);
+      if (link) await setLinkTitle(link.slug, msg.name).catch(() => {});
+      return true;
+    }
+    case 'site.delete':
+      await store.delete(msg.id);
+      await sync();
+      return true;
+    case 'site.share': {
+      const link = await shareRecording(msg.id);
+      return { url: link.url, slug: link.slug };
+    }
+    case 'records.status':
+      return recordsStatus();
+    case 'records.earlier':
+      answerEarlier(msg.answer);
+      return true;
     case 'bridge.pair':
       pair(msg.code, msg.port);
       return state();
@@ -199,6 +225,7 @@ listen('offscreen', offscreenRequestSchema, async (msg) => {
 
 connectBridge();
 void sync();
+startRecords();
 
 function dataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

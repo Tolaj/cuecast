@@ -23,7 +23,13 @@ const SOURCES: { value: Source; label: string }[] = [
   { value: 'screen', label: 'Screen' },
 ];
 
+/** The website's library is the one library; the extension's own page is the backup without internet. */
 function openLibrary() {
+  void chrome.tabs.create({ url: `${WEB_ORIGIN}/library` });
+  window.close();
+}
+
+function openOfflineLibrary() {
   void chrome.tabs.create({ url: chrome.runtime.getURL('library.html') });
   window.close();
 }
@@ -303,13 +309,23 @@ function Recent() {
     <div>
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold tracking-normal">Recent</h2>
-        <button
-          type="button"
-          onClick={openLibrary}
-          className="rounded text-xs font-medium text-muted hover:text-ink"
-        >
-          Open library
-        </button>
+        <span className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={openOfflineLibrary}
+            title="This browser's recordings only, without the website"
+            className="rounded text-xs text-faint hover:text-ink"
+          >
+            Offline
+          </button>
+          <button
+            type="button"
+            onClick={openLibrary}
+            className="rounded text-xs font-medium text-muted hover:text-ink"
+          >
+            Open library
+          </button>
+        </span>
       </div>
       <ul className="mt-2 space-y-1">
         {recordings.slice(0, 3).map((r) => (

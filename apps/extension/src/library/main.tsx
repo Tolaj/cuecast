@@ -130,6 +130,7 @@ function Library() {
 
       <main id="main" tabIndex={-1} className="mx-auto max-w-[1168px] px-6 pb-24 pt-8 outline-none">
         <Recovery onRecovered={reload} />
+        <Earlier signedIn={!!auth.user} />
 
         <div className="flex flex-wrap items-start justify-between gap-6">
           {usage && (
@@ -368,6 +369,56 @@ function RecordingCard({
         </div>
       </div>
     </article>
+  );
+}
+
+/** Asked once after signing in: what to do about recordings made before. */
+function Earlier({ signedIn }: { signedIn: boolean }) {
+  const [pending, setPending] = useState(0);
+  useEffect(() => {
+    if (!signedIn) {
+      setPending(0);
+      return;
+    }
+    let alive = true;
+    const look = () =>
+      void call<{ pending: number }>({ target: 'offscreen', type: 'records.status' })
+        .then((r) => alive && setPending(r.pending))
+        .catch(() => {});
+    look();
+    const t = setInterval(look, 3000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [signedIn]);
+  if (!pending) return null;
+  const answer = (value: 'yes' | 'no') => {
+    setPending(0);
+    void call({ target: 'offscreen', type: 'records.earlier', answer: value }).catch(() => {});
+  };
+  return (
+    <section
+      aria-label="Your earlier recordings"
+      className="mb-6 rounded-[20px] border border-line bg-raised/50 px-5 py-4"
+    >
+      <h2 className="text-base font-semibold">
+        Show your {pending} earlier {pending === 1 ? 'recording' : 'recordings'} on your other
+        devices?
+      </h2>
+      <p className="mt-1 text-sm text-muted">
+        Only the name, date, length and a small picture go to your account. The videos stay in the
+        extension, and other devices can ask for them while this browser is open.
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button variant="ink" size="sm" onClick={() => answer('yes')}>
+          Yes, show them
+        </Button>
+        <Button size="sm" onClick={() => answer('no')}>
+          No, keep them here
+        </Button>
+      </div>
+    </section>
   );
 }
 

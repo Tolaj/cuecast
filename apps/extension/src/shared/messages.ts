@@ -125,6 +125,17 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rec.discard') }),
   /** For the Cuecast website (through the site bridge): the recordings stored here. */
   z.object({ type: z.literal('site.list') }),
+  z.object({
+    type: z.literal('site.rename'),
+    id: z.string().min(1).max(64),
+    name: z.string().trim().min(1).max(200),
+  }),
+  z.object({ type: z.literal('site.delete'), id: z.string().min(1).max(64) }),
+  /** Makes (or reuses) the link for a recording. The extension has to be signed in. */
+  z.object({ type: z.literal('site.share'), id: z.string().min(1).max(64) }),
+  /** For the library page: how many earlier recordings wait for a yes or no, and the answer. */
+  z.object({ type: z.literal('records.status') }),
+  z.object({ type: z.literal('records.earlier'), answer: z.enum(['yes', 'no']) }),
   /** For the website: part of one recording's video, base64. */
   z.object({
     type: z.literal('site.chunk'),
@@ -181,6 +192,13 @@ export const backgroundRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('auth.status') }),
   /** From the site bridge on the Cuecast website, passed on to the offscreen document. */
   z.object({ type: z.literal('site.list') }),
+  z.object({
+    type: z.literal('site.rename'),
+    id: z.string().min(1).max(64),
+    name: z.string().trim().min(1).max(200),
+  }),
+  z.object({ type: z.literal('site.delete'), id: z.string().min(1).max(64) }),
+  z.object({ type: z.literal('site.share'), id: z.string().min(1).max(64) }),
   z.object({
     type: z.literal('site.chunk'),
     id: z.string().min(1).max(64),
