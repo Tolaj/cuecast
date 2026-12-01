@@ -288,3 +288,115 @@ test('a camera left off at the start can join the recording', async ({ browser }
   expect(after).toBeLessThan(215);
   await ctx.close();
 });
+
+test('the camera can be dragged on the preview and in the floating window', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const target = await ctx.newPage();
+  await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
+  const app = await ctx.newPage();
+  await app.goto('/library');
+  await app.getByRole('switch', { name: 'Camera' }).click();
+  const floating = ctx.waitForEvent('page');
+  await app.getByRole('button', { name: 'Start recording' }).click();
+  const pip = await floating;
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
+  const saved = () =>
+    app.evaluate(
+      () =>
+        (JSON.parse(localStorage.getItem('cuecast:rec-prefs')!) as { cameraPosition: object })
+          .cameraPosition,
+    );
+
+  // On the preview: words and a badge say the circle moves.
+  const preview = app.getByLabel('Live preview of what is being recorded');
+  const handle = app.getByRole('button', { name: 'Move your camera' });
+  await expect(handle).toBeVisible();
+  await expect(app.locator('[data-drag-hint]')).toHaveText('Drag your camera');
+  await handle.scrollIntoViewIfNeeded();
+  const area = (await preview.boundingBox())!;
+  const from = (await handle.boundingBox())!;
+  await app.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await app.mouse.down();
+  await app.mouse.move(area.x + area.width, area.y, { steps: 5 });
+  await app.mouse.up();
+  await expect.poll(saved).toEqual({ x: 1, y: 0 });
+  await expect(app.locator('[data-drag-hint]')).toHaveCount(0);
+  const moved = (await handle.boundingBox())!;
+  expect(moved.x).toBeGreaterThan(area.x + area.width / 2);
+  expect(moved.y).toBeLessThan(area.y + area.height / 2);
+  await app.waitForTimeout(2500);
+
+  // In the floating window, a click opens the frame, and a second one closes it.
+  // A headless window reports a made-up height until it is first resized, so changes are compared.
+  const height = () => pip.evaluate(() => outerHeight);
+  const first = await height();
+  const move = pip.getByRole('button', { name: 'Move camera', exact: true });
+  const face = pip.getByRole('button', { name: 'Move your camera' });
+  await expect(face).toHaveCount(0);
+  await move.click();
+  await expect.poll(height).not.toBe(first);
+  await expect(face).toBeVisible();
+  for (const video of await pip.locator('[data-camera-frame] video').all())
+    await expect
+      .poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth))
+      .toBeGreaterThan(0);
+  const tall = await height();
+  const grab = (await face.boundingBox())!;
+  await pip.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2);
+  await pip.mouse.down();
+  await pip.mouse.move(0, grab.y + 400, { steps: 5 });
+  await pip.mouse.up();
+  await expect.poll(saved).toEqual({ x: 0, y: 1 });
+  // The preview's handle follows.
+  await expect.poll(async () => (await handle.boundingBox())!.x).toBeLessThan(area.x + 60);
+  await move.click();
+  await expect.poll(height).toBe(tall - 148);
+  await expect(face).toHaveCount(0);
+
+  // Switching the camera off takes the frame away with it.
+  await move.click();
+  await expect.poll(height).toBe(tall);
+  await pip.getByRole('button', { name: 'Camera', exact: true }).click();
+  await expect.poll(height).toBe(tall - 148);
+  await expect(move).toHaveCount(0);
+  await expect(handle).toHaveCount(0);
+  await pip.getByRole('button', { name: 'Camera', exact: true }).click();
+  await expect(handle).toBeVisible();
+
+  await app.waitForTimeout(2500);
+  await app.getByRole('button', { name: 'Stop and save' }).click();
+  await expect(app.getByText('Saved in this browser.', { exact: true })).toBeVisible();
+  await app
+    .getByRole('link', { name: /^Play Recording / })
+    .first()
+    .click();
+  const video = app.locator('video');
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1);
+  // The camera (a green test picture) was top right at first and bottom left at the end.
+  const [early, late] = await video.evaluate(async (v: HTMLVideoElement) => {
+    const canvas = document.createElement('canvas');
+    const at = async (time: number) => {
+      await new Promise<void>((done) => {
+        v.onseeked = () => done();
+        v.currentTime = time;
+      });
+      canvas.width = v.videoWidth;
+      canvas.height = v.videoHeight;
+      const g = canvas.getContext('2d')!;
+      g.drawImage(v, 0, 0);
+      const middle = Math.round(Math.min(canvas.width, canvas.height) * 0.15);
+      const green = (x: number, y: number) => {
+        const [r, gr] = g.getImageData(x, y, 1, 1).data;
+        return gr! - r! > 60;
+      };
+      return {
+        topRight: green(canvas.width - middle, middle),
+        bottomLeft: green(middle, canvas.height - middle),
+      };
+    };
+    return [await at(2), await at(v.duration - 0.5)];
+  });
+  expect(early).toEqual({ topRight: true, bottomLeft: false });
+  expect(late).toEqual({ topRight: false, bottomLeft: true });
+  await ctx.close();
+});
