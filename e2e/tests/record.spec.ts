@@ -161,8 +161,12 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
 
   await app.getByRole('button', { name: 'Start recording' }).click();
   await expect(app.getByText('Recording', { exact: true })).toBeVisible();
-  // The recording draws the circle; the page doesn't add a second one over it.
-  await expect(app.getByLabel('Your camera', { exact: true })).toHaveCount(0);
+  // The camera circle stays on this page, under the one the recording draws.
+  const onPage = app.getByLabel('Your camera', { exact: true });
+  await expect(onPage).toBeVisible();
+  await expect
+    .poll(() => onPage.locator('video').evaluate((v: HTMLVideoElement) => v.videoWidth))
+    .toBeGreaterThan(0);
   // The live preview is drawn small and not every frame.
   await expect
     .poll(() =>
@@ -354,9 +358,9 @@ test('the camera can be dragged on the page and in the floating window', async (
   await app.getByRole('button', { name: 'Start recording' }).click();
   const pip = await floating;
   await expect(app.getByText('Recording', { exact: true })).toBeVisible();
-  // While recording, the live preview only shows, and the page adds no second circle.
+  // While recording, the live preview only shows; the circle on the page stays and moves.
   await expect(app.getByRole('button', { name: 'Move your camera' })).toHaveCount(0);
-  await expect(handle).toHaveCount(0);
+  await expect(handle).toBeVisible();
   await app.waitForTimeout(2500);
 
   // In the floating window, a click opens the frame, and a second one closes it.

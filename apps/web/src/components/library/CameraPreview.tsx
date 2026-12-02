@@ -1,18 +1,24 @@
 'use client';
 
-import { bubbleRect, isCameraSupported } from '@cuecast/core';
+import { bubbleRect, captureStage, isCameraSupported, type Stage } from '@cuecast/core';
 import { cx, useCircleDrag } from '@cuecast/ui';
 import { useEffect, useRef, useState } from 'react';
+import { liveCameraTrack } from '@/lib/recording';
 import { saveCameraPosition, useRecordingPrefs } from '@/lib/recording-prefs';
+import type { RecorderApi } from '@/lib/use-recorder';
 
 export const RELEASE_CAMERA = 'cuecast:release-camera';
 export const RETURN_CAMERA = 'cuecast:return-camera';
 
 /**
- * Your camera as the circle that will be drawn in the recording, live, over the page while
- * the camera is on and nothing is recording; once recording, the recorded picture shows it. Drag it where you want it.
+ * Your camera as a circle over the page, live: where it will be drawn in the recording, and where
+ * it is drawn in it while recording, exactly under the recording's own circle (which is a little
+ * larger and hides it), so a recorded screen that has this page on it shows one circle, not two.
+ * Drag it where you want it.
  */
-export function CameraPreview({ recording }: { recording: boolean }) {
+export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
+  const live = recorder.state !== 'idle' && recorder.state !== 'starting';
+  const recordingCamera = live && recorder.sources.camera === true;
   const [prefs, update] = useRecordingPrefs();
   const ref = useRef<HTMLVideoElement>(null);
   const [supported, setSupported] = useState(false);
@@ -37,11 +43,23 @@ export function CameraPreview({ recording }: { recording: boolean }) {
     document.addEventListener('visibilitychange', sync);
     return () => document.removeEventListener('visibilitychange', sync);
   }, []);
-  // Only before recording: the recording draws the circle itself, and the live preview shows it.
-  const on = visible && supported && prefs.camera && !held && !recording;
+  // While recording it shows the recording's own camera, so nothing is opened twice.
+  const on = visible && (live ? recordingCamera : supported && prefs.camera && !held);
 
   useEffect(() => {
-    if (!on) return;
+    if (!on || !live) return;
+    const track = liveCameraTrack();
+    const v = ref.current;
+    if (!track || !v) return;
+    v.srcObject = new MediaStream([track]);
+    void v.play().catch(() => {});
+    return () => {
+      v.srcObject = null;
+    };
+  }, [on, live]);
+
+  useEffect(() => {
+    if (!on || live) return;
     let stream: MediaStream | undefined;
     let gone = false;
     navigator.mediaDevices
@@ -63,7 +81,7 @@ export function CameraPreview({ recording }: { recording: boolean }) {
       gone = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [on, update]);
+  }, [on, live, update]);
 
   const stage = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -77,22 +95,45 @@ export function CameraPreview({ recording }: { recording: boolean }) {
     return () => watch.disconnect();
   }, [on]);
 
-  const position = prefs.cameraPosition;
-  const circle = bubbleRect(box.width, box.height, position);
+  // The recorded picture's place in this page's pixels (a recorded tab is the page itself).
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!live) return;
+    const again = setInterval(() => setTick((n) => n + 1), 500);
+    return () => clearInterval(again);
+  }, [live]);
+  const picture = recorder.picture;
+  const area: Stage = (() => {
+    void tick;
+    const page = { left: 0, top: 0, width: box.width, height: box.height };
+    if (!live || !picture || typeof window === 'undefined') return page;
+    return captureStage(picture.surface, picture, {
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      outerWidth: window.outerWidth,
+      outerHeight: window.outerHeight,
+      screenX: window.screenX,
+      screenY: window.screenY,
+      screen: window.screen,
+    });
+  })();
+
+  const position = live ? recorder.cameraPosition : prefs.cameraPosition;
+  const rect = bubbleRect(area.width, area.height, position);
+  const circle = { x: area.left + rect.x, y: area.top + rect.y, size: rect.size };
   const { handlers, dragging } = useCircleDrag(
     () => {
-      const outer = stage.current!.getBoundingClientRect();
-      const first = bubbleRect(box.width, box.height, { x: 0, y: 0 });
-      const last = bubbleRect(box.width, box.height, { x: 1, y: 1 });
+      const first = bubbleRect(area.width, area.height, { x: 0, y: 0 });
+      const last = bubbleRect(area.width, area.height, { x: 1, y: 1 });
       return {
-        left: outer.left + first.x,
-        top: outer.top + first.y,
+        left: area.left + first.x,
+        top: area.top + first.y,
         width: last.x - first.x,
         height: last.y - first.y,
       };
     },
     position,
-    (to) => saveCameraPosition(to),
+    (to) => (live ? recorder.setCameraPosition(to) : saveCameraPosition(to)),
   );
 
   if (!on) return null;
