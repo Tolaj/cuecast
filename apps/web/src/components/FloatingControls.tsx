@@ -21,6 +21,7 @@ interface DocumentPip {
     width: number;
     height: number;
     preferInitialWindowPlacement?: boolean;
+    disallowReturnToOpener?: boolean;
   }): Promise<Window>;
 }
 const pipApi = (): DocumentPip | undefined =>
@@ -51,6 +52,8 @@ export async function openFloating(): Promise<void> {
     width: want.width,
     height: want.height,
     preferInitialWindowPlacement: true,
+    // The title bar's "back to tab" button would only get in the way, as in the extension.
+    disallowReturnToOpener: true,
   });
   // Same styles and fonts as the page. Links get absolute URLs: the new window has no base URL.
   for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) {
@@ -198,6 +201,7 @@ function FloatingBar({ win }: { win: Window }) {
             ? {
                 aspect: picture.width / picture.height,
                 position: recorder.cameraPosition,
+                size: recorder.cameraPosition.size,
                 onMove: recorder.setCameraPosition,
                 // Mirrored, as you're used to seeing yourself.
                 picture: <Live track={camera} className="-scale-x-100" />,
