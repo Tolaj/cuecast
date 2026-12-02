@@ -104,173 +104,76 @@ export function LibraryApp() {
   );
 }
 
-/** One card of the deck: the recording's own picture. */
-function DeckCard({ row, depth, away }: { row: LibraryRow; depth: number; away: boolean }) {
-  const blobThumb = useObjectUrl(row.rec?.thumb ?? null);
-  const thumb = blobThumb ?? row.ext?.thumb ?? row.record?.thumbnail ?? null;
-  const hidden = away || depth > 2;
-  return (
-    <div
-      aria-hidden="true"
-      className="thumb-placeholder absolute left-0 top-0 aspect-[16/10] w-[88%] overflow-hidden rounded-[22px] shadow-[0_0_0_1px_var(--line)] transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.9,.3,1.2)]"
-      style={{
-        zIndex: 10 - depth,
-        opacity: hidden ? 0 : 1,
-        transform: away
-          ? 'translate(-14%, -4%) rotate(-14deg)'
-          : `translate(${depth * 6}%, ${depth * 9}%) rotate(${depth * 3.2}deg) scale(${1 - depth * 0.04})`,
-      }}
-    >
-      {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
-    </div>
-  );
-}
-
-/** Your newest recordings as a deck: flick through them, one big number, one action. */
+/** The newest recording, large, with what is going on right now. */
 function Latest({ data }: { data: ReturnType<typeof useRows> }) {
-  const { rows, loadedAll, sender, session } = data;
-  const deck = useMemo(
-    () =>
-      [...rows.filter((r) => r.where === 'here' || r.where === 'extension'), ...rows].slice(0, 4),
-    [rows],
-  );
-  const unique = useMemo(() => [...new Map(deck.map((r) => [r.id, r])).values()], [deck]);
-  const [top, setTop] = useState(0);
-  const [flick, setFlick] = useState(false);
-  const [sharing, setSharing] = useState<StoredRecording | null>(null);
-  const [signingIn, setSigningIn] = useState<StoredRecording | null>(null);
-  const current = unique[top % Math.max(unique.length, 1)];
-  const href = current?.rec
-    ? `/library/${current.rec.id}`
-    : current?.ext
-      ? `/library/ext/${current.ext.id}`
-      : null;
+  const { rows, loadedAll, sender, recordings, extension } = data;
+  const latest = rows.find((r) => r.where === 'here' || r.where === 'extension') ?? rows[0];
+  const blobThumb = useObjectUrl(latest?.rec?.thumb ?? null);
+  const thumb = blobThumb ?? latest?.ext?.thumb ?? latest?.record?.thumbnail ?? null;
   const watching = Object.values(sender.statuses).reduce((n, s) => n + s.sending, 0);
-
-  const next = () => {
-    if (unique.length < 2 || flick) return;
-    setFlick(true);
-    setTimeout(() => {
-      setTop((t) => (t + 1) % unique.length);
-      setFlick(false);
-    }, 240);
-  };
-  const share = () => {
-    if (!current?.rec) return;
-    if (session.status === 'signed-in') setSharing(current.rec);
-    else setSigningIn(current.rec);
-  };
+  const views = sender.links.reduce((n, l) => n + l.viewCount, 0);
+  const here = new Set(recordings.map((r) => r.id));
+  const bytes =
+    recordings.reduce((n, r) => n + r.size, 0) +
+    extension.recordings.filter((r) => !here.has(r.id)).reduce((n, r) => n + r.size, 0);
+  const stats = [
+    { value: String(watching), label: 'watching' },
+    { value: String(views), label: views === 1 ? 'view' : 'views' },
+    { value: formatBytes(bytes), label: 'on device' },
+  ];
+  const href = latest?.rec
+    ? `/library/${latest.rec.id}`
+    : latest?.ext
+      ? `/library/ext/${latest.ext.id}`
+      : null;
 
   return (
-    <div
-      className={cx(
-        card,
-        'flex flex-col gap-6 overflow-hidden p-6 sm:flex-row sm:items-center sm:gap-10',
-      )}
-    >
-      <div
-        className={cx(
-          'relative aspect-[16/10] w-full sm:w-[46%] sm:shrink-0',
-          unique.length > 1 && 'cursor-pointer',
-        )}
-      >
+    <div className={cx(card, 'flex flex-col gap-6 p-5 sm:flex-row sm:items-center')}>
+      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[22px] thumb-placeholder sm:w-[46%] sm:shrink-0">
+        {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
         {!loadedAll ? (
-          <Skeleton className="absolute inset-0 !rounded-[22px]" />
-        ) : unique.length === 0 ? (
-          <div className="thumb-placeholder absolute inset-0 grid place-items-center rounded-[22px] px-6 text-center text-sm text-white/70">
-            Your first recording will show here
-          </div>
+          <Skeleton className="absolute inset-0 !rounded-none" />
         ) : (
-          unique.map((row, i) => {
-            const depth = (i - top + unique.length) % unique.length;
-            return <DeckCard key={row.id} row={row} depth={depth} away={flick && depth === 0} />;
-          })
+          !latest && (
+            <span className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-white/70">
+              Your first recording will show here
+            </span>
+          )
         )}
-        {unique.length > 1 && (
-          <button
-            type="button"
-            onClick={next}
-            aria-label="Show the next recording"
-            className="absolute inset-0 z-20 rounded-[22px]"
-          />
+        {latest && (
+          <span className="absolute bottom-2.5 right-2.5 rounded-full bg-black/45 px-3 py-1 font-mono text-[13px] text-white backdrop-blur-sm">
+            {formatDuration(latest.durationMs)}
+          </span>
         )}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col items-start">
-        {current ? (
-          <>
-            <p
-              data-testid="latest-duration"
-              className="text-[clamp(56px,9vw,92px)] font-extralight leading-[0.95] tracking-[-0.05em] tabular-nums"
-            >
-              {formatDuration(current.durationMs)}
-            </p>
-            <p className="mt-3 max-w-full truncate text-sm text-muted">
-              {current.name}
-              <span className="text-faint"> · {formatBytes(current.size)}</span>
-            </p>
-            <div className="mt-5 flex items-center gap-4">
-              {current.rec ? (
-                <button
-                  type="button"
-                  onClick={share}
-                  className="inline-flex h-11 items-center rounded-full bg-ink px-6 text-sm font-semibold text-bg hover:opacity-85"
-                >
-                  {current.link ? 'Share link' : 'Share this one'}
-                </button>
-              ) : (
-                href && (
-                  <Link
-                    href={href}
-                    className="inline-flex h-11 items-center rounded-full bg-ink px-6 text-sm font-semibold text-bg hover:opacity-85"
-                  >
-                    Open
-                  </Link>
-                )
-              )}
-              {href && current.rec && (
-                <Link href={href} className="text-sm text-muted underline hover:text-ink">
-                  Watch
-                </Link>
-              )}
-            </div>
-            {unique.length > 1 && (
-              <div className="mt-5 flex items-center gap-1.5" aria-hidden="true">
-                {unique.map((r, i) => (
-                  <i
-                    key={r.id}
-                    className={cx(
-                      'h-1.5 rounded-full transition-all',
-                      i === top ? 'w-[18px] bg-ink' : 'w-1.5 bg-line',
-                    )}
-                  />
-                ))}
-              </div>
-            )}
-            {watching > 0 && (
-              <p className="mt-4 flex items-center gap-2 text-sm text-muted" role="status">
-                <span className="h-2 w-2 rounded-full bg-[#2FA36B]" aria-hidden="true" />
-                {watching} watching now
-              </p>
-            )}
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-muted">Nothing recorded yet</p>
-            <p className="mt-1 text-2xl font-bold tracking-[-0.03em]">Press record to start</p>
-          </>
+      <div className="flex min-w-0 flex-1 flex-col items-center gap-4 text-center">
+        <div className="min-w-0 max-w-full">
+          <p className="text-sm text-muted">
+            {latest ? 'Latest recording' : 'Nothing recorded yet'}
+          </p>
+          <p className="mt-1 truncate text-2xl font-bold tracking-[-0.03em]">
+            {latest?.name ?? 'Press record to start'}
+          </p>
+        </div>
+        <ul aria-label="Right now" data-testid="live-strip" className="flex gap-3">
+          {stats.map((s) => (
+            <li key={s.label} className="flex flex-col items-center gap-1.5">
+              <span className="grid h-14 min-w-14 place-items-center rounded-full bg-raised px-3 text-[15px] font-semibold tabular-nums">
+                {s.value}
+              </span>
+              <span className="text-xs text-faint">{s.label}</span>
+            </li>
+          ))}
+        </ul>
+        {href && (
+          <Link
+            href={href}
+            className="inline-flex h-11 w-full max-w-[240px] items-center justify-center rounded-full bg-ink px-6 text-sm font-semibold text-bg hover:opacity-85"
+          >
+            Watch
+          </Link>
         )}
       </div>
-      {sharing && <ShareDialog recording={sharing} onClose={() => setSharing(null)} />}
-      {signingIn && (
-        <SignInDialog
-          onClose={() => setSigningIn(null)}
-          onSignedIn={() => {
-            const rec = signingIn;
-            setSigningIn(null);
-            setSharing(rec);
-          }}
-        />
-      )}
     </div>
   );
 }
