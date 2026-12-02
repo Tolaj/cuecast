@@ -86,17 +86,8 @@ export function LibraryApp() {
             <LiveRecorder recorder={recorder} />
           </>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
-            <div className={cx(card, 'flex flex-col gap-5 p-7')}>
-              <div>
-                <p className="text-sm text-muted">New recording</p>
-                <p className="mt-2 text-[28px] font-bold leading-tight tracking-[-0.03em]">
-                  Ready when you are
-                </p>
-                <p className="mt-1 text-sm text-faint">Your video stays on this device.</p>
-              </div>
-              <IdleRecorder recorder={recorder} />
-            </div>
+          <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
+            <IdleRecorder recorder={recorder} />
             <Latest data={data} />
           </div>
         )}

@@ -12,30 +12,167 @@ import {
 } from '@cuecast/core';
 import {
   Button,
+  CameraIcon,
+  CameraOffIcon,
   DragHint,
-  Kbd,
   MarkerIcon,
+  MicIcon,
+  MicOffIcon,
   MoveBadge,
   PauseIcon,
   PlayIcon,
+  ScreenIcon,
+  SpeakerIcon,
+  SpeakerOffIcon,
   Spinner,
+  StopIcon,
+  TabIcon,
+  WindowIcon,
   cx,
   useCircleDrag,
 } from '@cuecast/ui';
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { liveVideoTrack } from '@/lib/recording';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { audioLevel, liveVideoTrack } from '@/lib/recording';
 import { listMicrophones, useRecordingPrefs, type Microphone } from '@/lib/recording-prefs';
 import type { RecorderApi } from '@/lib/use-recorder';
 import { KeepOnTopButton, openFloating } from '../FloatingControls';
 import { ChoiceMenu } from './ChoiceMenu';
 
-const SOURCES: { value: CaptureSource; label: string }[] = [
-  { value: 'tab', label: 'Tab' },
-  { value: 'window', label: 'Window' },
-  { value: 'screen', label: 'Screen' },
+const SOURCES: { value: CaptureSource; label: string; icon: ReactNode }[] = [
+  { value: 'tab', label: 'Tab', icon: <TabIcon width={15} height={15} /> },
+  { value: 'window', label: 'Window', icon: <WindowIcon width={15} height={15} /> },
+  { value: 'screen', label: 'Screen', icon: <ScreenIcon width={15} height={15} /> },
 ];
 
-/** The pill-shaped bar that starts a recording. */
+const BARS = 44;
+/** What the waveform shows before there is any sound to show. */
+const IDLE_WAVE = [
+  10, 22, 34, 18, 40, 26, 12, 30, 44, 20, 8, 28, 36, 14, 24, 6, 3, 9, 18, 38, 26, 48, 52, 34, 24,
+  16, 30, 10,
+];
+
+const clock = (ms: number) => {
+  const s = Math.floor(ms / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** Sound, as bars: the last few seconds, with a red one for now. Quiet before it starts. */
+function Wave({ live, paused }: { live: boolean; paused: boolean }) {
+  const [levels, setLevels] = useState<number[]>([]);
+  useEffect(() => {
+    if (!live) {
+      setLevels([]);
+      return;
+    }
+    if (paused) return;
+    const t = setInterval(() => setLevels((l) => [...l, audioLevel() ?? 0].slice(-BARS)), 100);
+    return () => clearInterval(t);
+  }, [live, paused]);
+
+  const heights = live ? levels.map((v) => 4 + Math.min(1, v * 2.2) * 52) : IDLE_WAVE;
+  return (
+    <div aria-hidden="true" className="flex h-16 items-center gap-[3px]">
+      {Array.from({ length: BARS }, (_, i) => {
+        const h = heights[i];
+        if (h === undefined) {
+          return <i key={i} className="h-0.5 min-w-[2px] flex-1 rounded-full bg-white/35" />;
+        }
+        const head = live && i === heights.length - 1;
+        return (
+          <i
+            key={i}
+            style={{ height: h }}
+            className={cx(
+              'min-w-[2px] flex-1 rounded-full',
+              head ? 'bg-[#E0523F]' : live ? 'bg-white/75' : 'bg-white/45',
+            )}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+/** A round button of the recorder. */
+function Round({
+  label,
+  onClick,
+  disabled,
+  big,
+  red,
+  light,
+  pressed,
+  children,
+}: {
+  label: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  big?: boolean;
+  red?: boolean;
+  /** The stop button, lit while there is something to stop. */
+  light?: boolean;
+  pressed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+      className={cx(
+        'grid shrink-0 place-items-center rounded-full transition disabled:cursor-not-allowed',
+        big ? 'h-16 w-16' : 'h-[52px] w-[52px]',
+        red
+          ? 'bg-[#E0523F] text-white shadow-[0_0_24px_rgb(224_82_63/0.45)] hover:brightness-110 disabled:opacity-60'
+          : light
+            ? 'bg-[#F4F4F5] text-[#18181B] hover:bg-white'
+            : 'bg-[#232328] text-zinc-200 shadow-[inset_0_0_0_1px_#35353B] hover:bg-[#2C2C32] disabled:text-zinc-600 disabled:hover:bg-[#232328]',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** A small round toggle in the row of choices. */
+function Toggle({
+  label,
+  on,
+  onClick,
+  children,
+}: {
+  label: string;
+  on: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cx(
+        'grid h-9 w-9 place-items-center rounded-full',
+        on
+          ? 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]'
+          : 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+const shell =
+  'on-black flex flex-col gap-4 rounded-[28px] bg-[#18181B] p-5 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F]';
+
+/** The recorder before you start: sound meter, the choices, and one red button. */
 export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
   const [source, setSource] = useState<CaptureSource>('tab');
   const [prefs, update] = useRecordingPrefs();
@@ -51,82 +188,81 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
   const chosen = found.find((m) => m.id === prefs.micDeviceId) ?? found[0];
   const { resolution, frameRate } = prefs.quality;
 
-  const input = (label: string, short: string, on: boolean, set: (v: boolean) => void) => (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={() => set(!on)}
-      className="h-10 rounded-full bg-raised px-4 text-[13px] hover:bg-line"
-    >
-      {short} <span className="text-faint">{on ? 'on' : 'off'}</span>
-    </button>
-  );
+  const start = async () => {
+    setStarting(true);
+    const started = recorder.start({
+      source,
+      systemAudio: prefs.systemAudio,
+      mic: prefs.mic,
+      micDeviceId: prefs.micDeviceId ?? undefined,
+      camera: cameraSupported && prefs.camera,
+      quality: prefs.quality,
+    });
+    // Float the controls right away (this click is what lets Chrome do it), so they're
+    // there when you switch to the tab, window or app you're recording.
+    void openFloating().catch(() => {});
+    await started;
+    setStarting(false);
+  };
 
   return (
-    <>
+    <div className={shell}>
       {!recorder.supported && (
-        <p role="alert" className="mb-3 rounded-2xl bg-warn-soft px-4 py-3 text-sm text-warn">
+        <p role="alert" className="rounded-2xl bg-warn-soft px-4 py-3 text-sm text-warn">
           Screen recording isn&apos;t available in this browser. Use Chrome, Edge or Firefox on a
           computer. You can still watch shared links here.
         </p>
       )}
-      {/* One big button; what to record and what to record it with are small choices underneath. */}
-      <div className="flex flex-col gap-3">
-        <button
-          type="button"
-          disabled={!recorder.supported || starting}
-          aria-busy={starting || undefined}
-          onClick={async () => {
-            setStarting(true);
-            const started = recorder.start({
-              source,
-              systemAudio: prefs.systemAudio,
-              mic: prefs.mic,
-              micDeviceId: prefs.micDeviceId ?? undefined,
-              camera: cameraSupported && prefs.camera,
-              quality: prefs.quality,
-            });
-            // Float the controls right away (this click is what lets Chrome do it), so they're
-            // there when you switch to the tab, window or app you're recording.
-            void openFloating().catch(() => {});
-            await started;
-            setStarting(false);
-          }}
-          className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full bg-ink px-6 text-[15px] font-semibold text-bg hover:opacity-85 disabled:opacity-50"
-        >
-          {starting ? (
-            <Spinner />
-          ) : (
-            <span className="h-2.5 w-2.5 rounded-full bg-[rgb(209_26_26)]" aria-hidden="true" />
-          )}
-          Start recording
-        </button>
-        <div className="flex flex-wrap items-center gap-2">
-          <ChoiceMenu
-            label="What to record"
-            short="Record"
-            summary={SOURCES.find((o) => o.value === source)?.label ?? 'Tab'}
-            groups={[
-              {
-                title: 'What to record',
-                choices: SOURCES.map((o) => ({
-                  key: o.value,
-                  label: o.label,
-                  checked: o.value === source,
-                  onSelect: () => setSource(o.value),
-                })),
-              },
-            ]}
-          />
-          {input('Tab and system audio', 'Audio', prefs.systemAudio, (systemAudio) =>
-            update({ systemAudio }),
-          )}
+      <Wave live={false} paused={false} />
+      <div className="flex items-center gap-3">
+        <span className="h-2.5 w-2.5 rounded-full bg-[#E0523F]" aria-hidden="true" />
+        <span className="text-[32px] font-light leading-none tracking-[-0.02em] tabular-nums">
+          00:00
+        </span>
+        <p className="ml-auto text-right font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-zinc-300">
+          Ready when you are
+          <span className="block text-zinc-400">Stays on this device</span>
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ChoiceMenu
+          label="What to record"
+          short="Record"
+          summary={SOURCES.find((o) => o.value === source)?.label ?? 'Tab'}
+          hideShort
+          icon={SOURCES.find((o) => o.value === source)?.icon}
+          groups={[
+            {
+              title: 'What to record',
+              choices: SOURCES.map((o) => ({
+                key: o.value,
+                label: o.label,
+                checked: o.value === source,
+                onSelect: () => setSource(o.value),
+              })),
+            },
+          ]}
+        />
+        <div className="flex items-center gap-1.5">
+          <Toggle
+            label="Tab and system audio"
+            on={prefs.systemAudio}
+            onClick={() => update({ systemAudio: !prefs.systemAudio })}
+          >
+            {prefs.systemAudio ? (
+              <SpeakerIcon width={16} height={16} />
+            ) : (
+              <SpeakerOffIcon width={16} height={16} />
+            )}
+          </Toggle>
           <ChoiceMenu
             label="Microphone"
             short="Mic"
             summary={prefs.mic ? (chosen ? chosen.label : 'on') : 'off'}
+            iconOnly
+            icon={
+              prefs.mic ? <MicIcon width={16} height={16} /> : <MicOffIcon width={16} height={16} />
+            }
             onOpen={loadMics}
             groups={[
               {
@@ -154,46 +290,108 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
               },
             ]}
           />
-          {cameraSupported &&
-            input('Camera', 'Camera', prefs.camera, (camera) => update({ camera }))}
-          <ChoiceMenu
-            label="Video quality"
-            short="Quality"
-            summary={`${resolutionLabel(resolution)}${frameRate === 60 ? ' · 60 fps' : ''}`}
-            groups={[
-              {
-                title: 'Resolution',
-                choices: RESOLUTIONS.map((r) => ({
-                  key: r,
-                  label: resolutionLabel(r),
-                  checked: r === resolution,
-                  onSelect: () => update({ quality: { resolution: r, frameRate } }),
-                })),
-              },
-              {
-                title: 'Frame rate',
-                choices: FRAME_RATES.map((f) => ({
-                  key: String(f),
-                  label: `${f} fps`,
-                  checked: f === frameRate,
-                  onSelect: () => update({ quality: { resolution, frameRate: f } }),
-                })),
-              },
-            ]}
-          />
+          {cameraSupported && (
+            <Toggle
+              label="Camera"
+              on={prefs.camera}
+              onClick={() => update({ camera: !prefs.camera })}
+            >
+              {prefs.camera ? (
+                <CameraIcon width={16} height={16} />
+              ) : (
+                <CameraOffIcon width={16} height={16} />
+              )}
+            </Toggle>
+          )}
         </div>
+        <ChoiceMenu
+          label="Video quality"
+          short="Quality"
+          hideShort
+          summary={`${resolutionLabel(resolution)}${frameRate === 60 ? ' · 60 fps' : ''}`}
+          groups={[
+            {
+              title: 'Resolution',
+              choices: RESOLUTIONS.map((r) => ({
+                key: r,
+                label: resolutionLabel(r),
+                checked: r === resolution,
+                onSelect: () => update({ quality: { resolution: r, frameRate } }),
+              })),
+            },
+            {
+              title: 'Frame rate',
+              choices: FRAME_RATES.map((f) => ({
+                key: String(f),
+                label: `${f} fps`,
+                checked: f === frameRate,
+                onSelect: () => update({ quality: { resolution, frameRate: f } }),
+              })),
+            },
+          ]}
+        />
       </div>
-    </>
+      <div className="flex items-center justify-center gap-3 pt-1">
+        <Round label="Add marker" disabled>
+          <MarkerIcon width={20} height={20} />
+        </Round>
+        <Round
+          big
+          red
+          label="Start recording"
+          disabled={!recorder.supported || starting}
+          onClick={() => void start()}
+        >
+          {starting ? (
+            <Spinner />
+          ) : (
+            <span className="h-3.5 w-3.5 rounded-full bg-white" aria-hidden="true" />
+          )}
+        </Round>
+        <Round label="Stop and save" disabled>
+          <StopIcon width={18} height={18} />
+        </Round>
+      </div>
+    </div>
   );
 }
 
-const LIVE_SWITCHES: { source: SourceName; off: string; on: string }[] = [
-  { source: 'mic', off: 'Mute mic', on: 'Unmute mic' },
-  { source: 'camera', off: 'Turn camera off', on: 'Turn camera on' },
-  { source: 'system', off: 'Mute audio', on: 'Unmute audio' },
+const LIVE_SWITCHES: {
+  source: SourceName;
+  off: string;
+  on: string;
+  icons: [ReactNode, ReactNode];
+}[] = [
+  {
+    source: 'system',
+    off: 'Mute audio',
+    on: 'Unmute audio',
+    icons: [
+      <SpeakerIcon key="a" width={16} height={16} />,
+      <SpeakerOffIcon key="b" width={16} height={16} />,
+    ],
+  },
+  {
+    source: 'mic',
+    off: 'Mute mic',
+    on: 'Unmute mic',
+    icons: [
+      <MicIcon key="a" width={16} height={16} />,
+      <MicOffIcon key="b" width={16} height={16} />,
+    ],
+  },
+  {
+    source: 'camera',
+    off: 'Turn camera off',
+    on: 'Turn camera on',
+    icons: [
+      <CameraIcon key="a" width={16} height={16} />,
+      <CameraOffIcon key="b" width={16} height={16} />,
+    ],
+  },
 ];
 
-/** Timer, controls and markers while a recording runs. */
+/** The recorder while it records, with the live picture and the markers beside it. */
 export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
   const [label, setLabel] = useState('');
   const paused = recorder.state === 'paused';
@@ -213,120 +411,139 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
   }, [addMarker]);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-      <div className="flex flex-wrap items-center gap-7 rounded-card border border-line bg-surface p-7">
-        <div className="min-w-0 flex-[1_1_360px]">
-          <p
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
+      <div className={shell}>
+        <Wave live paused={paused} />
+        <div className="flex items-center gap-3">
+          <span
             className={cx(
-              'flex items-center gap-2 font-semibold',
-              paused ? 'text-muted' : 'text-rec',
+              'h-2.5 w-2.5 rounded-full',
+              paused ? 'bg-zinc-500' : 'animate-rec-pulse bg-[#E0523F]',
             )}
-          >
-            <span
-              className={cx(
-                'h-2.5 w-2.5 rounded-full',
-                paused ? 'bg-faint' : 'animate-rec-pulse bg-rec',
-              )}
-              aria-hidden="true"
-            />
-            {paused ? 'Paused' : 'Recording'}
-          </p>
-          <p
-            className="mt-5 font-mono text-[72px] font-medium leading-none tracking-[-0.05em] tabular-nums sm:text-[96px]"
+            aria-hidden="true"
+          />
+          <span
+            className="text-[32px] font-light leading-none tracking-[-0.02em] tabular-nums"
             data-testid="timer"
           >
-            {formatDuration(recorder.elapsedMs)}
+            {clock(recorder.elapsedMs)}
+          </span>
+          <p className="ml-auto text-right font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-zinc-300">
+            <span className={paused ? 'text-zinc-400' : 'text-[#E9A196]'}>
+              {paused ? 'Paused' : 'Recording'}
+            </span>
+            <span className="block text-zinc-400">M adds a marker</span>
           </p>
-          <div className="mt-8 flex flex-wrap items-center gap-2.5">
-            <Button onClick={paused ? recorder.resume : recorder.pause}>
-              {paused ? <PlayIcon /> : <PauseIcon />}
-              {paused ? 'Resume' : 'Pause'}
-            </Button>
-            <Button onClick={() => recorder.addMarker()}>
-              <MarkerIcon />
-              Add marker <Kbd>M</Kbd>
-            </Button>
-            {LIVE_SWITCHES.map(({ source, off, on }) => {
-              const value = recorder.sources[source];
-              // Shared sound can be added to a recording that started without it.
-              if (value === null && source !== 'system') return null;
-              return (
-                <Button key={source} onClick={() => void recorder.setSource(source, !value)}>
-                  {value === null ? 'Add sound' : value ? off : on}
-                </Button>
-              );
-            })}
-          </div>
-          <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-            <Button variant="ink" onClick={recorder.stop}>
-              Stop and save
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                if (window.confirm('Discard this recording? Nothing will be saved.')) {
-                  recorder.discard();
-                }
-              }}
-            >
-              Discard
-            </Button>
-            <KeepOnTopButton className="ml-auto h-10" />
-          </div>
         </div>
-        <LivePreview paused={paused} recorder={recorder} />
-      </div>
-
-      <div className="rounded-card border border-line bg-surface p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold tracking-normal">Markers</h2>
-          <span className="text-xs tabular-nums text-muted">{recorder.markers.length}</span>
-        </div>
-        {recorder.markers.length === 0 ? (
-          <p className="mt-4 text-sm text-muted">
-            Add a marker before each step. They become chapters in the player.
-          </p>
-        ) : (
-          <ol className="mt-4 space-y-1 text-sm" aria-live="polite">
-            {recorder.markers.map((m, i) => (
-              <li
-                key={`${m.atMs}-${i}`}
+        <div className="flex items-center justify-center gap-2">
+          {LIVE_SWITCHES.map(({ source, off, on, icons }) => {
+            const value = recorder.sources[source];
+            // Shared sound can be added to a recording that started without it.
+            if (value === null && source !== 'system') return null;
+            return (
+              <button
+                key={source}
+                type="button"
+                aria-label={value === null ? 'Add sound' : value ? off : on}
+                title={value === null ? 'Add sound' : value ? off : on}
+                onClick={() => void recorder.setSource(source, !value)}
                 className={cx(
-                  'flex gap-3 rounded-xl px-3 py-2',
-                  i === recorder.markers.length - 1 && 'bg-raised',
+                  'grid h-9 w-9 place-items-center rounded-full',
+                  value
+                    ? 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]'
+                    : 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]',
                 )}
               >
-                <span className="w-11 shrink-0 font-mono text-xs leading-5 text-muted">
-                  {formatDuration(m.atMs)}
-                </span>
-                {m.label}
-              </li>
-            ))}
-          </ol>
-        )}
-        <form
-          className="mt-4 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            recorder.addMarker(label);
-            setLabel('');
-          }}
-        >
-          <label className="sr-only" htmlFor="marker-label">
-            Marker label
-          </label>
-          <input
-            id="marker-label"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            maxLength={200}
-            placeholder="Label the next marker"
-            className="min-w-0 flex-1 rounded-full border border-line bg-bg px-4 py-2 text-sm placeholder:text-faint"
-          />
-          <Button type="submit" variant="ink" size="sm">
-            Add
-          </Button>
-        </form>
+                {value ? icons[0] : icons[1]}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center justify-center gap-3 pt-1">
+          <Round label="Add marker" onClick={() => recorder.addMarker()}>
+            <MarkerIcon width={20} height={20} />
+          </Round>
+          <Round
+            big
+            red
+            label={paused ? 'Resume' : 'Pause'}
+            onClick={paused ? recorder.resume : recorder.pause}
+          >
+            {paused ? <PlayIcon width={24} height={24} /> : <PauseIcon width={24} height={24} />}
+          </Round>
+          <Round light label="Stop and save" onClick={recorder.stop}>
+            <StopIcon width={18} height={18} />
+          </Round>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-[13px]">
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm('Discard this recording? Nothing will be saved.')) {
+                recorder.discard();
+              }
+            }}
+            className="rounded-full px-3 py-1.5 text-zinc-400 hover:text-white"
+          >
+            Discard
+          </button>
+          <KeepOnTopButton className="h-8 rounded-full bg-[#232328] px-3 text-[12px] text-zinc-300 hover:bg-[#2C2C32]" />
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-5">
+        <LivePreview paused={paused} recorder={recorder} />
+        <div className="rounded-[28px] bg-surface p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold tracking-normal">Markers</h2>
+            <span className="text-xs tabular-nums text-muted">{recorder.markers.length}</span>
+          </div>
+          {recorder.markers.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">
+              Add a marker before each step. They become chapters in the player.
+            </p>
+          ) : (
+            <ol className="mt-3 space-y-1 text-sm" aria-live="polite">
+              {recorder.markers.map((m, i) => (
+                <li
+                  key={`${m.atMs}-${i}`}
+                  className={cx(
+                    'flex gap-3 rounded-xl px-3 py-2',
+                    i === recorder.markers.length - 1 && 'bg-raised',
+                  )}
+                >
+                  <span className="w-11 shrink-0 font-mono text-xs leading-5 text-muted">
+                    {formatDuration(m.atMs)}
+                  </span>
+                  {m.label}
+                </li>
+              ))}
+            </ol>
+          )}
+          <form
+            className="mt-3 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              recorder.addMarker(label);
+              setLabel('');
+            }}
+          >
+            <label className="sr-only" htmlFor="marker-label">
+              Marker label
+            </label>
+            <input
+              id="marker-label"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              maxLength={200}
+              placeholder="Label the next marker"
+              className="min-w-0 flex-1 rounded-full bg-raised px-4 py-2 text-sm placeholder:text-faint"
+            />
+            <Button type="submit" variant="ink" size="sm">
+              Add
+            </Button>
+          </form>
+        </div>
       </div>
     </div>
   );
@@ -430,7 +647,7 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
   return (
     <figure
       ref={stage}
-      className="relative m-0 aspect-video w-full max-w-[440px] flex-[1_1_280px] overflow-hidden rounded-2xl border border-line bg-black"
+      className="relative m-0 aspect-video w-full overflow-hidden rounded-[28px] bg-black"
     >
       <video
         ref={ref}
