@@ -1,7 +1,23 @@
 import { formatBytes, formatDuration } from '@cuecast/core';
 import type { Me } from '@cuecast/protocol';
-import { Button, Logo, MarkerIcon, PauseIcon, PlayIcon, cx, Skeleton } from '@cuecast/ui';
-import { StrictMode, useEffect, useState } from 'react';
+import {
+  Button,
+  Logo,
+  MarkerIcon,
+  MicIcon,
+  MicOffIcon,
+  PauseIcon,
+  PlayIcon,
+  ScreenIcon,
+  SpeakerIcon,
+  SpeakerOffIcon,
+  StopIcon,
+  TabIcon,
+  WindowIcon,
+  cx,
+  Skeleton,
+} from '@cuecast/ui';
+import { StrictMode, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TEST_LOGIN, WEB_ORIGIN } from '../shared/config';
 import { openPermissionWindow } from '../shared/permission-window';
@@ -17,10 +33,10 @@ const AGENT_NAMES: Record<string, string> = {
 const agentLabel = (a: string) => AGENT_NAMES[a.toLowerCase()] ?? a;
 
 type Source = 'tab' | 'window' | 'screen';
-const SOURCES: { value: Source; label: string }[] = [
-  { value: 'tab', label: 'Tab' },
-  { value: 'window', label: 'Window' },
-  { value: 'screen', label: 'Screen' },
+const SOURCES: { value: Source; label: string; icon: ReactNode }[] = [
+  { value: 'tab', label: 'Tab', icon: <TabIcon width={17} height={17} /> },
+  { value: 'window', label: 'Window', icon: <WindowIcon width={17} height={17} /> },
+  { value: 'screen', label: 'Screen', icon: <ScreenIcon width={17} height={17} /> },
 ];
 
 /** The website's library is the one library; the extension's own page is the backup without internet. */
@@ -63,12 +79,24 @@ function Popup() {
     }
   };
 
+  const avatar = auth.user ? (
+    <button
+      type="button"
+      onClick={openLibrary}
+      title={auth.user.email}
+      className="grid h-8 w-8 place-items-center rounded-full bg-ink text-[11px] font-semibold text-bg"
+    >
+      <span aria-hidden="true">{auth.user.name.slice(0, 1).toUpperCase()}</span>
+      <span className="sr-only">Signed in as {auth.user.name}. Open library</span>
+    </button>
+  ) : null;
+
   return (
-    <div className="w-[360px] bg-surface p-2 text-ink">
-      <div className="on-black flex flex-col gap-3.5 rounded-[18px] bg-bg p-4">
-        <header className="flex items-center justify-between">
-          <Logo height={20} />
-          {live ? (
+    <div className="app-theme w-[360px] bg-bg p-2 text-ink">
+      {live ? (
+        <div className="on-black flex flex-col gap-3.5 rounded-[18px] bg-black p-4">
+          <header className="flex items-center justify-between">
+            <Logo height={20} />
             <span
               className={cx(
                 'text-[13px] font-semibold',
@@ -77,25 +105,28 @@ function Popup() {
             >
               {state.recording === 'paused' ? 'Paused' : 'Recording'}
             </span>
-          ) : auth.user ? (
-            <button
-              type="button"
-              onClick={openLibrary}
-              title={auth.user.email}
-              className="grid h-8 w-8 place-items-center rounded-full bg-ink text-[11px] font-semibold text-bg"
-            >
-              <span aria-hidden="true">{auth.user.name.slice(0, 1).toUpperCase()}</span>
-              <span className="sr-only">Signed in as {auth.user.name}. Open library</span>
-            </button>
-          ) : null}
-        </header>
-        {live ? <Live state={state} run={run} /> : <Ready run={run} />}
-        {error && (
-          <p role="alert" className="text-xs text-danger">
-            {error}
-          </p>
-        )}
-      </div>
+          </header>
+          <Live state={state} run={run} />
+          {error && (
+            <p role="alert" className="text-xs text-danger">
+              {error}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <header className="flex items-center justify-between px-1 pt-1">
+            <Logo height={20} />
+            {avatar}
+          </header>
+          <Ready run={run} />
+          {error && (
+            <p role="alert" className="px-1 text-xs text-danger">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-col gap-3 px-2 pb-1 pt-3.5">
         {live ? (
@@ -165,56 +196,118 @@ function Ready({ run }: { run: (fn: () => Promise<unknown>) => Promise<void> }) 
       });
     });
   return (
-    <>
-      <h1 className="text-[26px] font-bold leading-tight tracking-[-0.04em]">
-        Record the next demo.
-      </h1>
-      <div role="radiogroup" aria-label="What to record" className="flex gap-1.5">
-        {SOURCES.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={source === o.value}
-            onClick={() => setSource(o.value)}
-            className={cx(
-              'h-13 flex-1 rounded-[14px] border text-[13px] font-semibold',
-              source === o.value ? 'border-ink bg-ink text-bg' : 'border-line',
-            )}
-          >
-            {o.label}
-          </button>
+    <div className="flex flex-col gap-3 rounded-[28px] bg-surface p-4 shadow-[0_0_0_1px_var(--line)]">
+      <div aria-hidden="true" className="flex h-12 items-center gap-[3px]">
+        {IDLE_WAVE.map((h, i) => (
+          <i key={i} style={{ height: h }} className="min-w-[2px] flex-1 rounded-full bg-ink/22" />
         ))}
       </div>
-      <button
-        type="button"
-        onClick={() => void record()}
-        className="flex h-12 items-center justify-center gap-2.5 rounded-full bg-ink text-sm font-semibold text-bg hover:opacity-85"
-      >
-        <span className="h-2.5 w-2.5 rounded-full bg-[rgb(209_26_26)]" aria-hidden="true" />
-        Start recording
-      </button>
-      <div className="flex justify-between text-[13px] text-muted">
-        {(
-          [
-            ['Tab and system audio', 'Audio', audio, setAudio],
-            ['Microphone', 'Mic', micOn, (on: boolean) => void toggleMic(on)],
-          ] as const
-        ).map(([label, short, on, set]) => (
-          <button
-            key={label}
-            type="button"
-            role="switch"
-            aria-checked={on}
-            aria-label={label}
-            onClick={() => set(!on)}
-            className="rounded hover:text-ink"
-          >
-            {short} {on ? 'on' : 'off'}
-          </button>
-        ))}
+      <div className="flex h-10 items-center gap-3">
+        <span className="h-2.5 w-2.5 rounded-full bg-[#E0523F]" aria-hidden="true" />
+        <span className="text-[30px] font-light leading-none tracking-[-0.02em] tabular-nums">
+          00:00
+        </span>
+        <p className="ml-auto text-right font-mono text-[9px] uppercase leading-relaxed tracking-[0.14em] text-muted">
+          Ready when you are
+          <span className="block text-faint">Stays on this device</span>
+        </p>
       </div>
-    </>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div role="radiogroup" aria-label="What to record" className="flex items-center gap-1.5">
+          {SOURCES.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={source === o.value}
+              aria-label={o.label}
+              title={o.label}
+              onClick={() => setSource(o.value)}
+              className={cx(
+                'grid h-8 w-8 place-items-center rounded-full',
+                source === o.value ? ON : OFF,
+              )}
+            >
+              {o.icon}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {(
+            [
+              [
+                'Tab and system audio',
+                audio,
+                () => setAudio(!audio),
+                <SpeakerIcon key="a" width={16} height={16} />,
+                <SpeakerOffIcon key="b" width={16} height={16} />,
+              ],
+              [
+                'Microphone',
+                micOn,
+                () => void toggleMic(!micOn),
+                <MicIcon key="a" width={16} height={16} />,
+                <MicOffIcon key="b" width={16} height={16} />,
+              ],
+            ] as const
+          ).map(([label, on, toggle, onIcon, offIcon]) => (
+            <button
+              key={label}
+              type="button"
+              role="switch"
+              aria-checked={on}
+              aria-label={label}
+              title={label}
+              onClick={toggle}
+              className={cx('grid h-8 w-8 place-items-center rounded-full', on ? ON : OFF)}
+            >
+              {on ? onIcon : offIcon}
+            </button>
+          ))}
+        </div>
+        <span />
+      </div>
+      <div className="grid grid-cols-3 items-start justify-items-center pt-1">
+        <Labeled caption="Marker">
+          <span className="grid h-[52px] w-[52px] place-items-center rounded-full bg-raised text-[#B4B5C0]">
+            <MarkerIcon width={20} height={20} />
+          </span>
+        </Labeled>
+        <Labeled caption="Record">
+          <button
+            type="button"
+            aria-label="Start recording"
+            title="Start recording"
+            onClick={() => void record()}
+            className="grid h-16 w-16 place-items-center rounded-full bg-[#E0523F] text-white shadow-[0_8px_20px_rgb(224_82_63/0.35)] hover:brightness-110"
+          >
+            <span className="h-3.5 w-3.5 rounded-full bg-white" aria-hidden="true" />
+          </button>
+        </Labeled>
+        <Labeled caption="Stop">
+          <span className="grid h-[52px] w-[52px] place-items-center rounded-full bg-raised text-[#B4B5C0]">
+            <StopIcon width={18} height={18} />
+          </span>
+        </Labeled>
+      </div>
+    </div>
+  );
+}
+
+const ON = 'bg-surface text-ink shadow-[inset_0_0_0_1px_#D9D7D0] hover:bg-raised';
+const OFF = 'bg-raised text-faint hover:bg-line';
+const IDLE_WAVE = [
+  10, 22, 34, 18, 40, 26, 12, 30, 44, 20, 8, 28, 36, 14, 24, 6, 3, 9, 18, 38, 26, 44, 40, 34, 24,
+  16, 30, 10,
+];
+
+/** A button of the card with its name under it. */
+function Labeled({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 text-[11px] text-muted">
+      <div className="grid h-16 place-items-center">{children}</div>
+      <span aria-hidden="true">{caption}</span>
+    </div>
   );
 }
 
