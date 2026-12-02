@@ -3,7 +3,6 @@
 import {
   FRAME_RATES,
   RESOLUTIONS,
-  bubbleRect,
   formatDuration,
   isCameraSupported,
   resolutionLabel,
@@ -14,11 +13,9 @@ import {
   Button,
   CameraIcon,
   CameraOffIcon,
-  DragHint,
   MarkerIcon,
   MicIcon,
   MicOffIcon,
-  MoveBadge,
   PauseIcon,
   PipIcon,
   PlayIcon,
@@ -32,16 +29,8 @@ import {
   TrashIcon,
   WindowIcon,
   cx,
-  useCircleDrag,
 } from '@cuecast/ui';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { audioLevel, liveVideoTrack } from '@/lib/recording';
 import { listMicrophones, useRecordingPrefs, type Microphone } from '@/lib/recording-prefs';
 import type { RecorderApi } from '@/lib/use-recorder';
@@ -615,89 +604,9 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
   );
 }
 
-/**
- * Your camera's circle on the live preview, to drag: the preview shows the recording itself, so
- * this only lies over the circle that is drawn in it.
- */
-function CameraHandle({
-  stage,
-  recorder,
-}: {
-  stage: RefObject<HTMLElement | null>;
-  recorder: RecorderApi;
-}) {
-  const [box, setBox] = useState({ width: 0, height: 0 });
-  const [moved, setMoved] = useState(false);
-  useEffect(() => {
-    const el = stage.current;
-    if (!el) return;
-    const watch = new ResizeObserver(() =>
-      setBox({ width: el.clientWidth, height: el.clientHeight }),
-    );
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [stage]);
-
-  const { picture, cameraPosition: position } = recorder;
-  const aspect = picture ? picture.width / picture.height : 0;
-  // Where the video lies inside its box, which it fits exactly.
-  const width = Math.min(box.width, box.height * aspect);
-  const height = aspect ? width / aspect : 0;
-  const left = (box.width - width) / 2;
-  const top = (box.height - height) / 2;
-  const circle = bubbleRect(width, height, position);
-  const { handlers, dragging } = useCircleDrag(
-    () => {
-      const el = stage.current!;
-      const outer = el.getBoundingClientRect();
-      const first = bubbleRect(width, height, { x: 0, y: 0 });
-      const last = bubbleRect(width, height, { x: 1, y: 1 });
-      return {
-        left: outer.left + el.clientLeft + left + first.x,
-        top: outer.top + el.clientTop + top + first.y,
-        width: last.x - first.x,
-        height: last.y - first.y,
-      };
-    },
-    position,
-    (to) => {
-      setMoved(true);
-      recorder.setCameraPosition(to);
-    },
-  );
-  if (recorder.sources.camera !== true || !width) return null;
-
-  return (
-    <>
-      {!moved && !dragging && <DragHint position={position} />}
-      <button
-        type="button"
-        aria-label="Move your camera"
-        title="Drag to move your camera"
-        {...handlers}
-        className={cx(
-          'absolute touch-none rounded-full ring-inset hover:ring-2 hover:ring-white',
-          dragging ? 'cursor-grabbing ring-2 ring-white' : 'cursor-grab',
-        )}
-        style={{
-          left: left + circle.x,
-          top: top + circle.y,
-          width: circle.size,
-          height: circle.size,
-        }}
-      >
-        <span className="on-black">
-          <MoveBadge />
-        </span>
-      </button>
-    </>
-  );
-}
-
 /** What is being captured, live. Muted: the recording keeps its audio. */
 function LivePreview({ paused, recorder }: { paused: boolean; recorder: RecorderApi }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const stage = useRef<HTMLElement>(null);
   const [has, setHas] = useState(false);
   const ratio = recorder.picture ? recorder.picture.width / recorder.picture.height : 16 / 10;
   useEffect(() => {
@@ -713,7 +622,6 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
   }, []);
   return (
     <figure
-      ref={stage}
       style={
         {
           aspectRatio: ratio,
@@ -743,7 +651,6 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
       <span className="absolute left-3 top-3 rounded-full bg-[#14152E]/75 px-3 py-1 text-xs font-medium text-white">
         Live preview
       </span>
-      {has && <CameraHandle stage={stage} recorder={recorder} />}
     </figure>
   );
 }

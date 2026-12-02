@@ -322,7 +322,7 @@ test('a camera left off at the start can join the recording', async ({ browser }
   await ctx.close();
 });
 
-test('the camera can be dragged on the preview and in the floating window', async ({ browser }) => {
+test('the camera can be dragged on the page and in the floating window', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const target = await ctx.newPage();
   await target.setContent(`<title>${CAPTURE_TARGET_TITLE}</title><h1>Capture me</h1>`);
@@ -341,23 +341,20 @@ test('the camera can be dragged on the preview and in the floating window', asyn
           .cameraPosition,
     );
 
-  // On the preview: words and a badge say the circle moves.
-  const preview = app.getByLabel('Live preview of what is being recorded');
-  const handle = app.getByRole('button', { name: 'Move your camera' });
+  // The live preview only shows; the circle that floats over the page is what moves.
+  await expect(app.getByRole('button', { name: 'Move your camera' })).toHaveCount(0);
+  await expect(app.locator('[data-drag-hint]')).toHaveCount(0);
+  const handle = app.getByLabel('Your camera', { exact: true });
   await expect(handle).toBeVisible();
-  await expect(app.locator('[data-drag-hint]')).toHaveText('Drag your camera');
-  await handle.scrollIntoViewIfNeeded();
-  const area = (await preview.boundingBox())!;
   const from = (await handle.boundingBox())!;
   await app.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await app.mouse.down();
-  await app.mouse.move(area.x + area.width, area.y, { steps: 5 });
+  await app.mouse.move(1280, 0, { steps: 5 });
   await app.mouse.up();
   await expect.poll(saved).toEqual({ x: 1, y: 0 });
-  await expect(app.locator('[data-drag-hint]')).toHaveCount(0);
   const moved = (await handle.boundingBox())!;
-  expect(moved.x).toBeGreaterThan(area.x + area.width / 2);
-  expect(moved.y).toBeLessThan(area.y + area.height / 2);
+  expect(moved.x).toBeGreaterThan(640);
+  expect(moved.y).toBeLessThan(360);
   await app.waitForTimeout(2500);
 
   // In the floating window, a click opens the frame, and a second one closes it.
@@ -381,8 +378,8 @@ test('the camera can be dragged on the preview and in the floating window', asyn
   await pip.mouse.move(0, grab.y + 400, { steps: 5 });
   await pip.mouse.up();
   await expect.poll(saved).toEqual({ x: 0, y: 1 });
-  // The preview's handle follows.
-  await expect.poll(async () => (await handle.boundingBox())!.x).toBeLessThan(area.x + 60);
+  // The circle on the page follows.
+  await expect.poll(async () => (await handle.boundingBox())!.x).toBeLessThan(60);
   await move.click();
   await expect.poll(height).toBe(tall - 148);
   await expect(face).toHaveCount(0);
