@@ -160,12 +160,6 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
           className={cx(
             'pointer-events-auto absolute touch-none overflow-hidden rounded-full bg-[#ECEAE5] shadow-[0_0_0_2px_#fff,0_6px_18px_rgb(0_0_0/0.25)]',
             dragging ? 'cursor-grabbing' : 'cursor-grab',
-            // The recording draws its own circle a few frames behind the pointer, and where this
-            // page is what is recorded, a moving second circle would show beside it. So while
-            // dragging, only a ring marks the spot.
-            live &&
-              dragging &&
-              'bg-transparent !shadow-none outline outline-2 outline-dashed outline-white/90',
           )}
           style={{ left: circle.x, top: circle.y, width: circle.size, height: circle.size }}
         >
@@ -173,10 +167,7 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
             ref={ref}
             muted
             playsInline
-            className={cx(
-              'pointer-events-none h-full w-full -scale-x-100 object-cover',
-              live && dragging && 'opacity-0',
-            )}
+            className="pointer-events-none h-full w-full -scale-x-100 object-cover"
           />
         </div>
       }
