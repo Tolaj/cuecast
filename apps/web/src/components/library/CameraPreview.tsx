@@ -9,7 +9,7 @@ export const RELEASE_CAMERA = 'cuecast:release-camera';
 export const RETURN_CAMERA = 'cuecast:return-camera';
 
 /**
- * Your camera as the circle that will be drawn in the recording, live, over the picture box while
+ * Your camera as the circle that will be drawn in the recording, live, over the page while
  * the camera is on and nothing is recording. Drag it where you want it.
  */
 export function CameraPreview() {
@@ -97,7 +97,7 @@ export function CameraPreview() {
   if (!on) return null;
   // The camera sits as a circle where it will be in the recording, and can be moved there.
   return (
-    <div ref={stage} className="pointer-events-none absolute inset-0 z-10">
+    <div ref={stage} className="pointer-events-none fixed inset-0 z-40">
       {box.width > 0 && (
         <div
           {...handlers}

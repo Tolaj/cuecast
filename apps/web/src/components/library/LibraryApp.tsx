@@ -88,6 +88,7 @@ export function LibraryApp() {
           </>
         ) : (
           <div className={HERO_ROW}>
+            <CameraPreview />
             <IdleRecorder recorder={recorder} />
             <Latest data={data} />
           </div>
@@ -129,7 +130,6 @@ function Latest({ data }: { data: ReturnType<typeof useRows> }) {
   return (
     <div className={cx(card, 'flex flex-col gap-6 p-5 sm:flex-row sm:items-center')}>
       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[22px] thumb-placeholder sm:w-[46%] sm:shrink-0">
-        <CameraPreview />
         {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
         {!loadedAll ? (
           <Skeleton className="absolute inset-0 !rounded-none" />
