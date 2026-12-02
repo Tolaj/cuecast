@@ -88,8 +88,8 @@ export function ChoiceMenu({
           setOpen(!open);
         }}
         className={cx(
-          'flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-raised text-[13px] hover:bg-line',
-          iconOnly ? 'w-9' : 'px-3.5',
+          'flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-raised text-[12px] hover:bg-line',
+          iconOnly ? 'w-8' : 'px-3',
           open && 'bg-line',
         )}
       >

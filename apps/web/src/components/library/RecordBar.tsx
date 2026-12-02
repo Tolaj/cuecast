@@ -33,7 +33,14 @@ import {
   cx,
   useCircleDrag,
 } from '@cuecast/ui';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { audioLevel, liveVideoTrack } from '@/lib/recording';
 import { listMicrophones, useRecordingPrefs, type Microphone } from '@/lib/recording-prefs';
 import type { RecorderApi } from '@/lib/use-recorder';
@@ -73,7 +80,7 @@ function Wave({ live, paused }: { live: boolean; paused: boolean }) {
 
   const heights = live ? levels.map((v) => 4 + Math.min(1, v * 2.2) * 52) : IDLE_WAVE;
   return (
-    <div aria-hidden="true" className="flex h-16 items-center gap-[3px]">
+    <div aria-hidden="true" className="flex h-14 items-center gap-[3px]">
       {Array.from({ length: BARS }, (_, i) => {
         const h = heights[i];
         if (h === undefined) {
@@ -160,7 +167,7 @@ function Toggle({
       title={label}
       onClick={onClick}
       className={cx(
-        'grid h-9 w-9 place-items-center rounded-full',
+        'grid h-8 w-8 place-items-center rounded-full',
         on
           ? 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]'
           : 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]',
@@ -173,10 +180,10 @@ function Toggle({
 
 /** The row of the recorder and the card beside it has one height, ready or recording. */
 export const HERO_ROW =
-  'grid items-stretch gap-5 lg:h-[316px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]';
+  'grid items-stretch gap-5 min-[1260px]:h-[284px] min-[1260px]:grid-cols-[340px_minmax(0,1fr)]';
 
 const shell =
-  'on-black flex flex-col justify-between gap-4 rounded-[28px] bg-[#18181B] p-5 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F]';
+  'on-black flex w-full max-w-[480px] flex-col justify-between gap-3 rounded-[28px] bg-[#18181B] p-4 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F] min-[1260px]:max-w-none';
 
 /** The recorder before you start: sound meter, the choices, and one red button. */
 export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
@@ -230,7 +237,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           <span className="block text-zinc-400">Stays on this device</span>
         </p>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <ChoiceMenu
           label="What to record"
           short="Record"
@@ -417,7 +424,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
   }, [addMarker]);
 
   const pill =
-    'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium shadow-[inset_0_0_0_1px_#35353B]';
+    'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium shadow-[inset_0_0_0_1px_#35353B]';
   return (
     <div className={HERO_ROW}>
       <div className={shell}>
@@ -472,7 +479,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
                   title={value === null ? 'Add sound' : value ? off : on}
                   onClick={() => void recorder.setSource(source, !value)}
                   className={cx(
-                    'grid h-9 w-9 place-items-center rounded-full',
+                    'grid h-8 w-8 place-items-center rounded-full',
                     value
                       ? 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]'
                       : 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]',
@@ -517,9 +524,9 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
         </div>
       </div>
 
-      <div className="grid min-h-0 min-w-0 gap-4 rounded-[28px] bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      <div className="flex min-h-0 min-w-0 flex-col gap-4 rounded-[28px] bg-surface p-4 [container-type:inline-size] min-[1260px]:flex-row">
         <LivePreview paused={paused} recorder={recorder} />
-        <div className="flex min-h-0 min-w-0 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col min-[1260px]:min-w-[190px]">
           <h2 className="text-sm font-semibold tracking-normal">
             Chapters <span className="font-normal text-muted">{recorder.markers.length}</span>
           </h2>
@@ -562,7 +569,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               maxLength={200}
-              placeholder="Name the next one"
+              placeholder="Chapter name"
               className="min-w-0 flex-1 rounded-full bg-raised px-4 py-2 text-sm placeholder:text-faint"
             />
             <Button type="submit" variant="ink" size="sm">
@@ -600,7 +607,7 @@ function CameraHandle({
 
   const { picture, cameraPosition: position } = recorder;
   const aspect = picture ? picture.width / picture.height : 0;
-  // Where the video lies inside its box, which it fits without cropping.
+  // Where the video lies inside its box, which it fits exactly.
   const width = Math.min(box.width, box.height * aspect);
   const height = aspect ? width / aspect : 0;
   const left = (box.width - width) / 2;
@@ -659,6 +666,7 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
   const ref = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLElement>(null);
   const [has, setHas] = useState(false);
+  const ratio = recorder.picture ? recorder.picture.width / recorder.picture.height : 16 / 10;
   useEffect(() => {
     const track = liveVideoTrack();
     const v = ref.current;
@@ -673,14 +681,21 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
   return (
     <figure
       ref={stage}
-      className="relative m-0 h-full min-h-[200px] w-full overflow-hidden rounded-[22px] bg-[#ECEAE5]"
+      style={
+        {
+          aspectRatio: ratio,
+          // As tall as the card allows, but never so wide that the chapters lose their room.
+          '--fh': `min(100%, calc((100cqw - 206px) / ${ratio}))`,
+        } as CSSProperties
+      }
+      className="relative m-0 w-full overflow-hidden rounded-[22px] bg-[#ECEAE5] min-[1260px]:h-[var(--fh)] min-[1260px]:w-auto min-[1260px]:flex-none min-[1260px]:self-center"
     >
       <video
         ref={ref}
         muted
         playsInline
         aria-label="Live preview of what is being recorded"
-        className={cx('h-full w-full object-contain', paused && 'opacity-40')}
+        className={cx('h-full w-full object-cover', paused && 'opacity-40')}
       />
       {!has && (
         <figcaption className="absolute inset-0 grid place-items-center text-sm text-muted">
