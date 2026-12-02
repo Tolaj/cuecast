@@ -182,8 +182,23 @@ function Toggle({
 export const HERO_ROW =
   'grid items-stretch gap-5 min-[1260px]:h-[284px] min-[1260px]:grid-cols-[340px_minmax(0,1fr)]';
 
+/** The look of the small round buttons and pills, so both states match. */
+const ON = 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]';
+const OFF = 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]';
+const PILL = 'bg-[#26262B] text-zinc-200 shadow-[inset_0_0_0_1px_#35353B] hover:bg-[#2F2F35]';
+
+/** One of the three big buttons, with its name under it on one line for all three. */
+function Labeled({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 text-[11px] text-zinc-400">
+      <div className="grid h-16 place-items-center">{children}</div>
+      <span aria-hidden="true">{caption}</span>
+    </div>
+  );
+}
+
 const shell =
-  'on-black flex h-[284px] w-full max-w-[480px] flex-col justify-between gap-3 rounded-[28px] bg-[#18181B] p-4 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F] min-[1260px]:max-w-none';
+  'on-black flex h-[284px] w-full max-w-[480px] flex-col gap-3 rounded-[28px] bg-[#18181B] p-4 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F] min-[1260px]:max-w-none';
 
 /** The recorder before you start: sound meter, the choices, and one red button. */
 export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
@@ -227,7 +242,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
         </p>
       )}
       <Wave live={false} paused={false} />
-      <div className="flex items-center gap-3">
+      <div className="flex h-10 items-center gap-3">
         <span className="h-2.5 w-2.5 rounded-full bg-[#E0523F]" aria-hidden="true" />
         <span className="text-[32px] font-light leading-none tracking-[-0.02em] tabular-nums">
           00:00
@@ -237,12 +252,13 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           <span className="block text-zinc-400">Stays on this device</span>
         </p>
       </div>
-      <div className="flex items-center justify-between gap-2">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 [&>:first-child]:justify-self-start [&>:last-child]:justify-self-end">
         <ChoiceMenu
           label="What to record"
           short="Record"
           summary={SOURCES.find((o) => o.value === source)?.label ?? 'Tab'}
           iconOnly
+          buttonClassName={ON}
           icon={SOURCES.find((o) => o.value === source)?.icon}
           groups={[
             {
@@ -274,6 +290,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
             short="Mic"
             summary={prefs.mic ? (chosen ? chosen.label : 'on') : 'off'}
             iconOnly
+            buttonClassName={prefs.mic ? ON : OFF}
             icon={
               prefs.mic ? <MicIcon width={16} height={16} /> : <MicOffIcon width={16} height={16} />
             }
@@ -322,6 +339,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           label="Video quality"
           short="Quality"
           hideShort
+          buttonClassName={PILL}
           summary={`${resolutionLabel(resolution)}${frameRate === 60 ? ' · 60 fps' : ''}`}
           groups={[
             {
@@ -345,26 +363,32 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           ]}
         />
       </div>
-      <div className="flex items-center justify-center gap-3 pt-1">
-        <Round label="Add marker" disabled>
-          <MarkerIcon width={20} height={20} />
-        </Round>
-        <Round
-          big
-          red
-          label="Start recording"
-          disabled={!recorder.supported || starting}
-          onClick={() => void start()}
-        >
-          {starting ? (
-            <Spinner />
-          ) : (
-            <span className="h-3.5 w-3.5 rounded-full bg-white" aria-hidden="true" />
-          )}
-        </Round>
-        <Round label="Stop and save" disabled>
-          <StopIcon width={18} height={18} />
-        </Round>
+      <div className="flex h-[88px] items-start justify-center gap-5">
+        <Labeled caption="Marker">
+          <Round label="Add marker" disabled>
+            <MarkerIcon width={20} height={20} />
+          </Round>
+        </Labeled>
+        <Labeled caption="Record">
+          <Round
+            big
+            red
+            label="Start recording"
+            disabled={!recorder.supported || starting}
+            onClick={() => void start()}
+          >
+            {starting ? (
+              <Spinner />
+            ) : (
+              <span className="h-3.5 w-3.5 rounded-full bg-white" aria-hidden="true" />
+            )}
+          </Round>
+        </Labeled>
+        <Labeled caption="Stop">
+          <Round label="Stop and save" disabled>
+            <StopIcon width={18} height={18} />
+          </Round>
+        </Labeled>
       </div>
     </div>
   );
@@ -430,7 +454,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
     <div className={HERO_ROW}>
       <div className={shell}>
         <Wave live paused={paused} />
-        <div className="flex items-center gap-3">
+        <div className="flex h-10 items-center gap-3">
           <span
             className={cx(
               'h-2.5 w-2.5 rounded-full',
@@ -451,7 +475,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
             <span className="block text-zinc-400">M adds a marker</span>
           </p>
         </div>
-        <div className="flex items-center justify-between gap-2">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 [&>:first-child]:justify-self-start [&>:last-child]:justify-self-end">
           <button
             type="button"
             onClick={() => {
@@ -498,14 +522,13 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
             <PinIcon width={14} height={14} />
           </KeepOnTopPill>
         </div>
-        <div className="flex items-start justify-center gap-5 pt-1">
-          <div className="flex flex-col items-center gap-1.5 text-[11px] text-zinc-400">
+        <div className="flex h-[88px] items-start justify-center gap-5">
+          <Labeled caption="Marker">
             <Round label="Add marker" onClick={() => recorder.addMarker()}>
               <MarkerIcon width={20} height={20} />
             </Round>
-            <span aria-hidden="true">Marker</span>
-          </div>
-          <div className="flex flex-col items-center gap-1.5 text-[11px] text-zinc-400">
+          </Labeled>
+          <Labeled caption={paused ? 'Resume' : 'Pause'}>
             <Round
               big
               red
@@ -514,14 +537,12 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
             >
               {paused ? <PlayIcon width={24} height={24} /> : <PauseIcon width={24} height={24} />}
             </Round>
-            <span aria-hidden="true">{paused ? 'Resume' : 'Pause'}</span>
-          </div>
-          <div className="flex flex-col items-center gap-1.5 text-[11px] text-zinc-400">
+          </Labeled>
+          <Labeled caption="Stop">
             <Round light label="Stop and save" onClick={recorder.stop}>
               <StopIcon width={18} height={18} />
             </Round>
-            <span aria-hidden="true">Stop</span>
-          </div>
+          </Labeled>
         </div>
       </div>
 

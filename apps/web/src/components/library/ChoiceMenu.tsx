@@ -28,6 +28,7 @@ export function ChoiceMenu({
   icon,
   iconOnly = false,
   hideShort = false,
+  buttonClassName,
 }: {
   label: string;
   short: string;
@@ -40,6 +41,8 @@ export function ChoiceMenu({
   iconOnly?: boolean;
   /** The short name stays for screen readers only. */
   hideShort?: boolean;
+  /** Replaces the button's colours. */
+  buttonClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -89,9 +92,10 @@ export function ChoiceMenu({
           setOpen(!open);
         }}
         className={cx(
-          'flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-raised text-[12px] hover:bg-line',
+          'flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[12px]',
+          buttonClassName ?? 'bg-raised hover:bg-line',
           iconOnly ? 'w-8' : 'px-3',
-          open && 'bg-line',
+          open && !buttonClassName && 'bg-line',
         )}
       >
         {icon}
