@@ -48,9 +48,9 @@ import { KeepOnTopPill, openFloating } from '../FloatingControls';
 import { ChoiceMenu } from './ChoiceMenu';
 
 const SOURCES: { value: CaptureSource; label: string; icon: ReactNode }[] = [
-  { value: 'tab', label: 'Tab', icon: <TabIcon width={15} height={15} /> },
-  { value: 'window', label: 'Window', icon: <WindowIcon width={15} height={15} /> },
-  { value: 'screen', label: 'Screen', icon: <ScreenIcon width={15} height={15} /> },
+  { value: 'tab', label: 'Tab', icon: <TabIcon width={17} height={17} /> },
+  { value: 'window', label: 'Window', icon: <WindowIcon width={17} height={17} /> },
+  { value: 'screen', label: 'Screen', icon: <ScreenIcon width={17} height={17} /> },
 ];
 
 const BARS = 44;
@@ -178,12 +178,12 @@ function Toggle({
   );
 }
 
-/** The row of the recorder and the card beside it has one height, ready or recording. */
+/** The recorder is one size, ready or recording, and so is the row it sits in. */
 export const HERO_ROW =
   'grid items-stretch gap-5 min-[1260px]:h-[284px] min-[1260px]:grid-cols-[340px_minmax(0,1fr)]';
 
 const shell =
-  'on-black flex w-full max-w-[480px] flex-col justify-between gap-3 rounded-[28px] bg-[#18181B] p-4 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F] min-[1260px]:max-w-none';
+  'on-black flex h-[284px] w-full max-w-[480px] flex-col justify-between gap-3 rounded-[28px] bg-[#18181B] p-4 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F] min-[1260px]:max-w-none';
 
 /** The recorder before you start: sound meter, the choices, and one red button. */
 export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
@@ -242,7 +242,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
           label="What to record"
           short="Record"
           summary={SOURCES.find((o) => o.value === source)?.label ?? 'Tab'}
-          hideShort
+          iconOnly
           icon={SOURCES.find((o) => o.value === source)?.icon}
           groups={[
             {
@@ -250,6 +250,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
               choices: SOURCES.map((o) => ({
                 key: o.value,
                 label: o.label,
+                icon: o.icon,
                 checked: o.value === source,
                 onSelect: () => setSource(o.value),
               })),
