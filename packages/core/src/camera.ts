@@ -18,6 +18,17 @@ const insertable = () =>
   };
 
 /** Chrome and Edge. Elsewhere there is no camera option. */
+/**
+ * How every part opens the camera, the same everywhere: Chrome shares one camera between pages and
+ * extensions only while they ask for the same picture, and reopens it (with a stutter for all)
+ * when one asks for another.
+ */
+export const CAMERA_VIDEO: MediaTrackConstraints = {
+  width: { ideal: 640 },
+  height: { ideal: 480 },
+  frameRate: { ideal: 30 },
+};
+
 export const isCameraSupported = (): boolean =>
   !!insertable().MediaStreamTrackProcessor &&
   !!insertable().MediaStreamTrackGenerator &&

@@ -4,6 +4,7 @@ import {
   FRAME_RATES,
   RESOLUTIONS,
   formatDuration,
+  CAMERA_VIDEO,
   isCameraSupported,
   videoFrames,
   resolutionLabel,
@@ -208,7 +209,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
   const toggleCamera = async () => {
     if (prefs.camera) return update({ camera: false });
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA_VIDEO });
       for (const t of stream.getTracks()) t.stop();
       setCameraDenied(false);
       update({ camera: true });

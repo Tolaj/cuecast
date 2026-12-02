@@ -1,5 +1,11 @@
 import type { Marker } from '@cuecast/protocol';
-import { BOTTOM_LEFT, CameraComposite, isCameraSupported, type BubblePosition } from './camera';
+import {
+  BOTTOM_LEFT,
+  CAMERA_VIDEO,
+  CameraComposite,
+  isCameraSupported,
+  type BubblePosition,
+} from './camera';
 import { baseMime, pickMime } from './mime';
 import { DEFAULT_QUALITY, videoBitrate, videoConstraints, type VideoQuality } from './quality';
 
@@ -89,10 +95,7 @@ export function soundLevel(samples: Float32Array): number {
   return Math.min(1, Math.max(0, (20 * Math.log10(rms) + 60) / 50));
 }
 
-const openCamera = () =>
-  navigator.mediaDevices.getUserMedia({
-    video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
-  });
+const openCamera = () => navigator.mediaDevices.getUserMedia({ video: CAMERA_VIDEO });
 
 /** A sound recorded straight from its source: silenced by disabling its track. */
 function rawInput(stream: MediaStream): AudioInput {

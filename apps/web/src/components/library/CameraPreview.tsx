@@ -1,6 +1,13 @@
 'use client';
 
-import { COVER, bubbleRect, captureStage, isCameraSupported, type Stage } from '@cuecast/core';
+import {
+  CAMERA_VIDEO,
+  COVER,
+  bubbleRect,
+  captureStage,
+  isCameraSupported,
+  type Stage,
+} from '@cuecast/core';
 import { cx, useCircleDrag } from '@cuecast/ui';
 import { useEffect, useRef, useState } from 'react';
 import { rememberCameraSpot } from '@/lib/camera-spot';
@@ -39,10 +46,16 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
   // Nothing to show while the tab is out of sight, so the camera is let go (and its light goes off).
   const [visible, setVisible] = useState(true);
   useEffect(() => {
-    const sync = () => setVisible(!document.hidden);
+    const sync = () => setVisible(!document.hidden && document.hasFocus());
     sync();
     document.addEventListener('visibilitychange', sync);
-    return () => document.removeEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    window.addEventListener('blur', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+      window.removeEventListener('blur', sync);
+    };
   }, []);
   // While recording it shows the recording's own camera, so nothing is opened twice.
   const on = visible && (live ? recordingCamera : supported && prefs.camera && !held);
@@ -64,9 +77,7 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
     let stream: MediaStream | undefined;
     let gone = false;
     navigator.mediaDevices
-      .getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } },
-      })
+      .getUserMedia({ video: CAMERA_VIDEO })
       .then((s) => {
         if (gone) return s.getTracks().forEach((t) => t.stop());
         stream = s;
