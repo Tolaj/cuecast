@@ -236,3 +236,20 @@ export const PinIcon = (p: IconProps) => (
     <path d="M12 13v7" />
   </svg>
 );
+
+/** Picture in picture: a window with a small one floating in its corner. */
+export const PipIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3" y="5" width="18" height="14" rx="2.5" />
+    <rect x="12" y="12" width="6.5" height="4.5" rx="1" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+/** Settings that can be slid: quality and other choices. */
+export const SlidersIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 7h8.5M17.5 7H20M4 17h2.5M11.5 17H20" />
+    <circle cx="15" cy="7" r="2.5" />
+    <circle cx="9" cy="17" r="2.5" />
+  </svg>
+);
