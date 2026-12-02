@@ -15,16 +15,20 @@ const base = (p: IconProps) => ({
   ...p,
 });
 
+/** Browser tabs, as folders stacked behind each other. */
 export const TabIcon = (p: IconProps) => (
   <svg {...base(p)}>
-    <rect x="3" y="4" width="18" height="16" rx="2" />
-    <path d="M3 9h18" />
+    <path d="M6 8.5V7a1.5 1.5 0 0 1 1.5-1.5H10L11.5 7H17A1.5 1.5 0 0 1 18.5 8.5" />
+    <path d="M4 11.5V10a1.5 1.5 0 0 1 1.5-1.5H8L9.5 10H19A1.5 1.5 0 0 1 20.5 11.5" />
+    <path d="M2.5 14.5a2 2 0 0 1 2-2H8l1.5 1.5h10a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z" />
   </svg>
 );
+/** An application window: a title bar with its dots and address, and no stand. */
 export const WindowIcon = (p: IconProps) => (
   <svg {...base(p)}>
-    <rect x="4" y="5" width="16" height="12" rx="2" />
-    <path d="M8 21h8" />
+    <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+    <path d="M2.5 9.5h19M11 7h6.5" />
+    <path d="M5.8 7h.01M8.2 7h.01" strokeWidth="2.4" />
   </svg>
 );
 export const ScreenIcon = (p: IconProps) => (
