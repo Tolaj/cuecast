@@ -44,9 +44,14 @@ async function floatingWindow(openerTabId: number): Promise<chrome.windows.Windo
   return undefined;
 }
 
+/** The size each floating window keeps, by the tab that opened it: set by this file only. */
+const kept = new Map<number, { width: number; height: number }>();
+
 async function apply(openerTabId: number, { height, down }: FloatResize): Promise<void> {
   const win = await floatingWindow(openerTabId);
   if (win?.id === undefined || win.top === undefined || win.height === undefined) return;
+  // The width is the one it opened with; the height is what the toolbar has asked for.
+  kept.set(openerTabId, { width: kept.get(openerTabId)?.width ?? win.width ?? 0, height });
   if (height === win.height) return;
   // The edge next to the first row stays where it is.
   const top = down ? win.top : win.top + win.height - height;
@@ -60,4 +65,27 @@ export function resizeFloating(openerTabId: number, to: FloatResize): Promise<vo
   const next = last.then(() => apply(openerTabId, to)).catch(() => {});
   last = next;
   return next;
+}
+
+/**
+ * The floating window has one size, and only the toolbar changes its height. A drag of its edge is
+ * put back: call this once, with the worker's other listeners.
+ */
+export function keepFloatingSize(): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  chrome.windows.onBoundsChanged.addListener((changed) => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try {
+        const win = await chrome.windows.get(changed.id!, { populate: true });
+        const opener = win.alwaysOnTop ? win.tabs?.[0]?.openerTabId : undefined;
+        const want = opener === undefined ? undefined : kept.get(opener);
+        if (!want || !want.width) return;
+        if (win.width === want.width && win.height === want.height) return;
+        await chrome.windows.update(changed.id!, { width: want.width, height: want.height });
+      } catch {
+        // The window closed.
+      }
+    }, 150);
+  });
 }

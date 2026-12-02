@@ -27,7 +27,7 @@ import {
   type ToolbarEvent,
   type ToolbarRequest,
 } from './shared/messages';
-import { CONTROLS_WINDOW, resizeFloating } from './shared/float-size';
+import { CONTROLS_WINDOW, keepFloatingSize, resizeFloating } from './shared/float-size';
 import { openPermissionWindow } from './shared/permission-window';
 
 /**
@@ -768,6 +768,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
 });
 
 // The offscreen document hosts "keep sharing" links and the MCP bridge, so start it with the browser.
+keepFloatingSize();
 chrome.runtime.onStartup.addListener(() => void ensureOffscreen());
 chrome.runtime.onInstalled.addListener(() => void ensureOffscreen());
 void ensureOffscreen();
