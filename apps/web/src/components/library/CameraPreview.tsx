@@ -1,8 +1,9 @@
 'use client';
 
-import { bubbleRect, captureStage, isCameraSupported, type Stage } from '@cuecast/core';
+import { COVER, bubbleRect, captureStage, isCameraSupported, type Stage } from '@cuecast/core';
 import { cx, useCircleDrag } from '@cuecast/ui';
 import { useEffect, useRef, useState } from 'react';
+import { rememberCameraSpot } from '@/lib/camera-spot';
 import { liveCameraTrack } from '@/lib/recording';
 import { saveCameraPosition, useRecordingPrefs } from '@/lib/recording-prefs';
 import type { RecorderApi } from '@/lib/use-recorder';
@@ -120,20 +121,30 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
 
   const position = live ? recorder.cameraPosition : prefs.cameraPosition;
   const rect = bubbleRect(area.width, area.height, position);
-  const circle = { x: area.left + rect.x, y: area.top + rect.y, size: rect.size };
+  // While recording, the recording's own circle is a touch larger and hides this one, so the two
+  // never show an edge; before it, this is the circle and sets the size the recording uses.
+  const size = live ? rect.size / COVER : rect.size;
+  const inset = (rect.size - size) / 2;
+  const circle = { x: area.left + rect.x + inset, y: area.top + rect.y + inset, size };
+  const placed = supported && prefs.camera && !live && box.width > 0;
+  useEffect(() => {
+    // Kept while the preview lets go of the camera for a recording to start: that is when it is read.
+    if (placed) rememberCameraSpot({ left: circle.x, top: circle.y, size: circle.size });
+    else if (!live) rememberCameraSpot(null);
+  }, [placed, live, circle.x, circle.y, circle.size]);
   const { handlers, dragging } = useCircleDrag(
     () => {
-      const first = bubbleRect(area.width, area.height, { x: 0, y: 0 });
-      const last = bubbleRect(area.width, area.height, { x: 1, y: 1 });
+      const first = bubbleRect(area.width, area.height, { ...position, x: 0, y: 0 });
+      const last = bubbleRect(area.width, area.height, { ...position, x: 1, y: 1 });
       return {
-        left: area.left + first.x,
-        top: area.top + first.y,
+        left: area.left + first.x + inset,
+        top: area.top + first.y + inset,
         width: last.x - first.x,
         height: last.y - first.y,
       };
     },
     position,
-    (to) => (live ? recorder.setCameraPosition(to) : saveCameraPosition(to)),
+    (to) => (live ? recorder.setCameraPosition({ ...position, ...to }) : saveCameraPosition(to)),
   );
 
   if (!on) return null;

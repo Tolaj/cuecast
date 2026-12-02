@@ -29,6 +29,8 @@ const pipApi = (): DocumentPip | undefined =>
     : (window as unknown as { documentPictureInPicture?: DocumentPip }).documentPictureInPicture;
 
 let floating: { win: Window; root: Root } | null = null;
+/** The size the floating window keeps. Only the camera frame changes it, never a drag. */
+const want = { width: RECORDER_SIZE.width, height: RECORDER_SIZE.openHeight };
 const listeners = new Set<() => void>();
 const notify = () => {
   for (const l of listeners) l();
@@ -43,9 +45,11 @@ export async function openFloating(): Promise<void> {
   const api = pipApi();
   if (!api || floating) return;
   // A web page can't resize this window as you point at it, so it holds both rows.
+  want.width = RECORDER_SIZE.width;
+  want.height = RECORDER_SIZE.openHeight;
   const win = await api.requestWindow({
-    width: 264,
-    height: RECORDER_SIZE.openHeight,
+    width: want.width,
+    height: want.height,
     preferInitialWindowPlacement: true,
   });
   // Same styles and fonts as the page. Links get absolute URLs: the new window has no base URL.
@@ -61,6 +65,21 @@ export async function openFloating(): Promise<void> {
   win.document.body.append(mount);
   const root = createRoot(mount);
   root.render(<FloatingBar win={win} />);
+  // Fixed size: a drag of its edge is put back (a window may only be resized by a click, so this
+  // works where the browser allows it).
+  let settle: number | undefined;
+  win.addEventListener('resize', () => {
+    window.clearTimeout(settle);
+    settle = window.setTimeout(() => {
+      const by = { x: want.width - win.innerWidth, y: want.height - win.innerHeight };
+      if (by.x || by.y)
+        try {
+          win.resizeBy(by.x, by.y);
+        } catch {
+          // Not allowed without a click.
+        }
+    }, 120);
+  });
   floating = { win, root };
   notify();
   win.addEventListener('pagehide', () => {
@@ -137,6 +156,7 @@ function FloatingBar({ win }: { win: Window }) {
   const movable = sources.camera === true && !!picture && !!screen && !!camera;
   /** Must run in the click itself: that is what lets the page resize the window. */
   const show = (frame: boolean) => {
+    want.height += frame ? RECORDER_SIZE.cameraHeight : -RECORDER_SIZE.cameraHeight;
     win.resizeBy(0, frame ? RECORDER_SIZE.cameraHeight : -RECORDER_SIZE.cameraHeight);
     setMoving(frame);
   };

@@ -159,11 +159,16 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
   await expect(app.getByRole('button', { name: 'Quality 720p' })).toBeVisible();
   await expect(app.getByRole('switch', { name: 'Camera' })).toBeChecked();
 
+  const before = (await bubble.boundingBox())!.width;
   await app.getByRole('button', { name: 'Start recording' }).click();
   await expect(app.getByText('Recording', { exact: true })).toBeVisible();
   // The camera circle stays on this page, under the one the recording draws.
   const onPage = app.getByLabel('Your camera', { exact: true });
   await expect(onPage).toBeVisible();
+  // The same size as before recording: no larger when it starts.
+  await expect
+    .poll(async () => Math.abs((await onPage.boundingBox())!.width - before))
+    .toBeLessThan(3);
   await expect
     .poll(() => onPage.locator('video').evaluate((v: HTMLVideoElement) => v.videoWidth))
     .toBeGreaterThan(0);
@@ -383,7 +388,13 @@ test('the camera can be dragged on the page and in the floating window', async (
   await pip.mouse.down();
   await pip.mouse.move(0, grab.y + 400, { steps: 5 });
   await pip.mouse.up();
-  await expect.poll(saved).toEqual({ x: 0, y: 1 });
+  // Kept as a place on the page, so allow for rounding.
+  await expect
+    .poll(async () => {
+      const at = (await saved()) as { x: number; y: number };
+      return `${at.x.toFixed(1)},${at.y.toFixed(1)}`;
+    })
+    .toBe('0.0,1.0');
   await move.click();
   await expect.poll(height).toBe(tall - 148);
   await expect(face).toHaveCount(0);

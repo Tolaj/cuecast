@@ -20,11 +20,16 @@ import {
   type Sources,
   type StoredRecording,
   type VideoQuality,
+  bubblePosition,
+  bubbleRect,
+  captureStage,
+  placeCircle,
 } from '@cuecast/core';
 import type { Marker } from '@cuecast/protocol';
 import { NO_SOUND_WARNING } from '@cuecast/ui';
 import { useSyncExternalStore } from 'react';
 import { saveRecording, store } from './library';
+import { cameraSpot, pageView } from './camera-spot';
 import { loadPrefs, saveCameraPosition } from './recording-prefs';
 import { toast } from './toast';
 
@@ -208,7 +213,12 @@ function getRecorder(): ScreenRecorder {
     },
     onChunk: writeChunk,
     onSourcesChange: (sources) => set({ sources }),
-    onPictureChange: () => set({ picture: recorder?.picture ?? null }),
+    // The circle is placed with the first frame, so it is read again with the picture.
+    onPictureChange: () =>
+      set({
+        picture: recorder?.picture ?? null,
+        cameraPosition: recorder?.cameraPosition ?? snap.cameraPosition,
+      }),
     // Also fires when the browser's own "Stop sharing" bar ends the capture.
     onStop: (result) => {
       const title = pendingTitle;
@@ -256,10 +266,21 @@ export const liveScreenTrack = (): MediaStreamTrack | null => recorder?.videoTra
 export const liveCameraTrack = (): MediaStreamTrack | null => recorder?.cameraTrack ?? null;
 
 /** Moves the camera's circle in the running recording, and remembers the place. */
-export function setCameraPosition(position: BubblePosition): void {
+export function setCameraPosition(to: BubblePosition): void {
+  // Dragging says where, never how large.
+  const size = snap.cameraPosition.size;
+  const position = size !== undefined && to.size === undefined ? { ...to, size } : to;
   recorder?.setCameraPosition(position);
-  saveCameraPosition(position);
   set({ cameraPosition: position });
+  // Remembered as a place on the page, which is what the next preview starts from.
+  const picture = snap.picture;
+  if (!picture) return saveCameraPosition({ x: position.x, y: position.y });
+  const view = pageView();
+  const stage = captureStage(picture.surface, picture, view);
+  const at = bubbleRect(stage.width, stage.height, position);
+  saveCameraPosition(
+    bubblePosition(view.innerWidth, view.innerHeight, stage.left + at.x, stage.top + at.y),
+  );
 }
 
 const SOURCE_NAMES: Record<SourceName, string> = {
@@ -302,7 +323,11 @@ async function doStart(opts: StartOptions): Promise<void> {
       micDeviceId: opts.micDeviceId ?? prefs.micDeviceId ?? undefined,
       quality: opts.quality ?? prefs.quality,
       camera: !!opts.camera,
-      cameraPosition: prefs.cameraPosition,
+      // As large and where the page showed it, so the circle keeps its size when recording starts.
+      cameraPosition: (picture) => {
+        const spot = cameraSpot();
+        return spot ? placeCircle(picture, spot) : prefs.cameraPosition;
+      },
     });
   } catch (e) {
     set({ state: 'idle' });
