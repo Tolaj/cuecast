@@ -85,7 +85,7 @@ function Wave({ live, paused }: { live: boolean; paused: boolean }) {
       {Array.from({ length: BARS }, (_, i) => {
         const h = heights[i];
         if (h === undefined) {
-          return <i key={i} className="h-0.5 min-w-[2px] flex-1 rounded-full bg-white/35" />;
+          return <i key={i} className="h-0.5 min-w-[2px] flex-1 rounded-full bg-ink/18" />;
         }
         const head = live && i === heights.length - 1;
         return (
@@ -94,7 +94,7 @@ function Wave({ live, paused }: { live: boolean; paused: boolean }) {
             style={{ height: h }}
             className={cx(
               'min-w-[2px] flex-1 rounded-full',
-              head ? 'bg-[#E0523F]' : live ? 'bg-white/75' : 'bg-white/45',
+              head ? 'bg-[#E0523F]' : live ? 'bg-ink/70' : 'bg-ink/22',
             )}
           />
         );
@@ -136,10 +136,10 @@ function Round({
         'grid shrink-0 place-items-center rounded-full transition disabled:cursor-not-allowed',
         big ? 'h-16 w-16' : 'h-[52px] w-[52px]',
         red
-          ? 'bg-[#E0523F] text-white shadow-[0_0_24px_rgb(224_82_63/0.45)] hover:brightness-110 disabled:opacity-60'
+          ? 'bg-[#E0523F] text-white shadow-[0_8px_20px_rgb(224_82_63/0.35)] hover:brightness-110 disabled:opacity-60'
           : light
-            ? 'bg-[#F4F4F5] text-[#18181B] hover:bg-white'
-            : 'bg-[#232328] text-zinc-200 shadow-[inset_0_0_0_1px_#35353B] hover:bg-[#2C2C32] disabled:text-zinc-600 disabled:hover:bg-[#232328]',
+            ? 'bg-ink text-bg hover:opacity-85'
+            : 'bg-raised text-ink hover:bg-line disabled:text-[#B4B5C0] disabled:hover:bg-raised',
       )}
     >
       {children}
@@ -167,12 +167,7 @@ function Toggle({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={cx(
-        'grid h-8 w-8 place-items-center rounded-full',
-        on
-          ? 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]'
-          : 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]',
-      )}
+      className={cx('grid h-8 w-8 place-items-center rounded-full', on ? ON : OFF)}
     >
       {children}
     </button>
@@ -184,14 +179,14 @@ export const HERO_ROW =
   'grid items-stretch gap-5 min-[1260px]:h-[284px] min-[1260px]:grid-cols-[340px_minmax(0,1fr)]';
 
 /** The look of the small round buttons and pills, so both states match. */
-const ON = 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]';
-const OFF = 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]';
-const PILL = 'bg-[#26262B] text-zinc-200 shadow-[inset_0_0_0_1px_#35353B] hover:bg-[#2F2F35]';
+const ON = 'bg-surface text-ink shadow-[inset_0_0_0_1px_#D9D7D0] hover:bg-raised';
+const OFF = 'bg-raised text-faint hover:bg-line';
+const PILL = 'bg-raised text-ink hover:bg-line';
 
 /** One of the three big buttons, with its name under it on one line for all three. */
 function Labeled({ caption, children }: { caption: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-1.5 text-[11px] text-zinc-400">
+    <div className="flex flex-col items-center gap-1.5 text-[11px] text-muted">
       <div className="grid h-16 place-items-center">{children}</div>
       <span aria-hidden="true">{caption}</span>
     </div>
@@ -199,7 +194,7 @@ function Labeled({ caption, children }: { caption: string; children: ReactNode }
 }
 
 const shell =
-  'on-black flex h-[284px] w-full max-w-[480px] flex-col gap-3 rounded-[28px] bg-[#18181B] p-4 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F] min-[1260px]:max-w-none';
+  'flex h-[284px] w-full max-w-[480px] flex-col gap-3 rounded-[28px] bg-surface p-4 text-ink shadow-[0_0_0_1px_var(--line)] min-[1260px]:max-w-none';
 
 /** The recorder before you start: sound meter, the choices, and one red button. */
 export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
@@ -248,9 +243,9 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
         <span className="text-[32px] font-light leading-none tracking-[-0.02em] tabular-nums">
           00:00
         </span>
-        <p className="ml-auto text-right font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-zinc-300">
+        <p className="ml-auto text-right font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-muted">
           Ready when you are
-          <span className="block text-zinc-400">Stays on this device</span>
+          <span className="block text-faint">Stays on this device</span>
         </p>
       </div>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 [&>:first-child]:justify-self-start [&>:last-child]:justify-self-end">
@@ -458,7 +453,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
           <span
             className={cx(
               'h-2.5 w-2.5 rounded-full',
-              paused ? 'bg-zinc-500' : 'animate-rec-pulse bg-[#E0523F]',
+              paused ? 'bg-faint' : 'animate-rec-pulse bg-[#E0523F]',
             )}
             aria-hidden="true"
           />
@@ -468,11 +463,11 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
           >
             {clock(recorder.elapsedMs)}
           </span>
-          <p className="ml-auto text-right font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-zinc-300">
-            <span className={paused ? 'text-zinc-300' : 'text-[#E9A196]'}>
+          <p className="ml-auto text-right font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-muted">
+            <span className={paused ? 'text-muted' : 'text-[#C2412D]'}>
               {paused ? 'Paused' : 'Recording'}
             </span>
-            <span className="block text-zinc-400">M adds a marker</span>
+            <span className="block text-faint">M adds a marker</span>
           </p>
         </div>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 [&>:first-child]:justify-self-start [&>:last-child]:justify-self-end">
@@ -485,7 +480,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
                 recorder.discard();
               }
             }}
-            className="grid h-8 w-8 place-items-center rounded-full bg-[#E0523F]/15 text-[#F0A79C] shadow-[inset_0_0_0_1px_rgb(224_82_63/0.4)] hover:bg-[#E0523F]/25"
+            className="grid h-8 w-8 place-items-center rounded-full bg-[#FCEBEB] text-[#A32D2D] hover:bg-[#F8DCDC]"
           >
             <TrashIcon width={15} height={15} />
           </button>
@@ -501,12 +496,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
                   aria-label={value === null ? 'Add sound' : value ? off : on}
                   title={value === null ? 'Add sound' : value ? off : on}
                   onClick={() => void recorder.setSource(source, !value)}
-                  className={cx(
-                    'grid h-8 w-8 place-items-center rounded-full',
-                    value
-                      ? 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]'
-                      : 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]',
-                  )}
+                  className={cx('grid h-8 w-8 place-items-center rounded-full', value ? ON : OFF)}
                 >
                   {value ? icons[0] : icons[1]}
                 </button>
@@ -514,8 +504,8 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
             })}
           </div>
           <KeepOnTopPill
-            className="grid h-8 w-8 place-items-center rounded-full bg-[#26262B] text-zinc-200 shadow-[inset_0_0_0_1px_#35353B] hover:bg-[#2F2F35]"
-            onClassName="!bg-[#F4F4F5] !text-[#18181B] shadow-none hover:!bg-white"
+            className="grid h-8 w-8 place-items-center rounded-full bg-raised text-ink hover:bg-line"
+            onClassName="!bg-ink !text-bg shadow-none hover:!opacity-85"
           >
             <PipIcon width={16} height={16} />
           </KeepOnTopPill>
