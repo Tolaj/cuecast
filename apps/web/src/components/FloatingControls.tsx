@@ -1,8 +1,9 @@
 'use client';
 
-import { formatDuration, isCameraSupported } from '@cuecast/core';
+import { formatDuration } from '@cuecast/core';
 import {
   FloatIcon,
+  MoveIcon,
   NO_SOUND_WARNING,
   RECORDER_SIZE,
   RecorderWidget,
@@ -12,7 +13,6 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { audioLevel, liveCameraTrack, liveScreenTrack } from '@/lib/recording';
-import { loadPrefs } from '@/lib/recording-prefs';
 import { useRecorder } from '@/lib/use-recorder';
 
 /** Chrome's Document Picture-in-Picture: a small window that stays above every other window. */
@@ -46,10 +46,8 @@ export async function openFloating(): Promise<void> {
   const api = pipApi();
   if (!api || floating) return;
   // A web page can't resize this window as you point at it, so it holds both rows.
-  // Opens as tall as it will show: both rows, and the camera's frame when the camera is chosen.
-  const frame = isCameraSupported() && loadPrefs().camera;
   want.width = RECORDER_SIZE.width;
-  want.height = RECORDER_SIZE.openHeight + (frame ? RECORDER_SIZE.cameraHeight : 0);
+  want.height = RECORDER_SIZE.openHeight;
   const win = await api.requestWindow({
     width: want.width,
     height: want.height,
@@ -69,7 +67,7 @@ export async function openFloating(): Promise<void> {
   const mount = win.document.createElement('div');
   win.document.body.append(mount);
   const root = createRoot(mount);
-  root.render(<FloatingBar win={win} framed={frame} />);
+  root.render(<FloatingBar win={win} />);
   // Fixed size: a drag of its edge is put back (a window may only be resized by a click, so this
   // works where the browser allows it).
   let settle: number | undefined;
@@ -141,49 +139,76 @@ function Live({ track, className }: { track: MediaStreamTrack; className?: strin
 }
 
 /**
- * What the floating window shows. It closes itself when the recording ends. It is one fixed size:
- * both rows, and your camera's frame above them while the camera is on. A web page can resize
- * this window only on a click (the extension can on a hover), so the frame comes and goes with the
- * camera button's click, or with the first click here if the camera was switched on elsewhere.
+ * Whether you are away from the tab that is recording, as the extension works it out: on another
+ * tab or app. Clicking the floating window itself says nothing about where you are.
  */
-function FloatingBar({ win, framed }: { win: Window; framed: boolean }) {
+function useAway(win: Window): boolean {
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    let inFloat = false;
+    const look = () => {
+      if (!inFloat) setAway(document.hidden || !document.hasFocus());
+    };
+    const enter = () => (inFloat = true);
+    const leave = () => {
+      inFloat = false;
+      setTimeout(look, 0);
+    };
+    win.addEventListener('focus', enter);
+    win.addEventListener('blur', leave);
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('focus', look);
+    window.addEventListener('blur', look);
+    look();
+    return () => {
+      win.removeEventListener('focus', enter);
+      win.removeEventListener('blur', leave);
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('focus', look);
+      window.removeEventListener('blur', look);
+    };
+  }, [win]);
+  return away;
+}
+
+/**
+ * What the floating window shows. It closes itself when the recording ends. Away from the tab
+ * that is recording (which shows your camera itself), "Move camera" opens a frame with the
+ * recorded screen in small and your camera on it. A web page can resize this window only in a
+ * click, so it takes a button rather than pointing.
+ */
+function FloatingBar({ win }: { win: Window }) {
   const widget = useWidget();
   const recorder = useRecorder();
-  const [moving, setMoving] = useState(framed);
+  const away = useAway(win);
+  const [moving, setMoving] = useState(false);
   // Closes when the recording ends, or when nothing was chosen to share.
   useEffect(() => {
     if (!widget) closeFloating();
   }, [widget]);
+  if (!widget) return null;
 
   const { picture, sources } = recorder;
   const screen = liveScreenTrack();
   const camera = liveCameraTrack();
   const movable = sources.camera === true && !!picture && !!screen && !!camera;
-  /** Only works in a click: that is what lets the page resize the window. */
-  const show = (frame: boolean): boolean => {
+  /** Must run in the click itself: that is what lets the page resize the window. */
+  const show = (frame: boolean) => {
     const by = frame ? RECORDER_SIZE.cameraHeight : -RECORDER_SIZE.cameraHeight;
     try {
       win.resizeBy(0, by);
     } catch {
-      return false;
+      return;
     }
     want.height += by;
     setMoving(frame);
-    return true;
   };
-  // Right away where the browser allows it; otherwise the next click here does it.
-  const cameraOn = sources.camera === true;
-  const settled = !widget || moving === cameraOn;
-  useEffect(() => {
-    if (widget && moving !== cameraOn) show(cameraOn);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [widget, cameraOn, moving]);
-  if (!widget) return null;
 
   return (
     <div
+      // The camera went off from elsewhere: the next click here takes the empty space back.
       onClickCapture={() => {
-        if (!settled) show(cameraOn);
+        if (moving && !movable) show(false);
       }}
     >
       <RecorderWidget
@@ -191,12 +216,26 @@ function FloatingBar({ win, framed }: { win: Window; framed: boolean }) {
         alwaysOpen
         className="h-screen"
         onSource={(source, on) => {
-          if (source === 'camera') {
-            // This click can resize the window; the frame follows the camera.
-            if (on !== moving) show(on);
-          }
+          if (source === 'camera' && !on && moving) show(false);
           return widget.onSource?.(source, on);
         }}
+        extra={
+          movable && (away || moving) ? (
+            <button
+              type="button"
+              aria-label="Move camera"
+              aria-pressed={moving}
+              title="Move camera"
+              onClick={() => show(!moving)}
+              className={cx(
+                'grid h-7 w-7 shrink-0 place-items-center rounded-full hover:bg-ink/20',
+                moving ? 'bg-ink text-bg hover:bg-ink' : 'text-muted hover:text-ink',
+              )}
+            >
+              <MoveIcon width={16} height={16} />
+            </button>
+          ) : undefined
+        }
         camera={
           moving && movable
             ? {
