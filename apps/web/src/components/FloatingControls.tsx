@@ -191,8 +191,8 @@ function FloatingBar({ win }: { win: Window }) {
 }
 
 /**
- * "Keep on top" as a pill for the dark recorder: it says what it does, and once the controls
- * float it says so (`onClassName` styles that state). Only in browsers with Document
+ * "Keep on top" as a round icon button for the dark recorder: it lights up (`onClassName`) once
+ * the controls float. Only in browsers with Document
  * Picture-in-Picture (Chrome, Edge).
  */
 export function KeepOnTopPill({
@@ -217,7 +217,6 @@ export function KeepOnTopPill({
       className={cx(className, open && onClassName)}
     >
       {children}
-      {open ? 'On top' : 'Keep on top'}
     </button>
   );
 }
