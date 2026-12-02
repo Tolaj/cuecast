@@ -319,6 +319,8 @@ listen(
           source: msg.source,
           audio: msg.audio,
           mic: msg.mic,
+          ...(msg.camera ? { camera: true } : {}),
+          ...(msg.quality ? { quality: msg.quality } : {}),
           ...capture,
         });
       }

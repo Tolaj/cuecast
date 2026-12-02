@@ -186,6 +186,8 @@ export const backgroundRequestSchema = z.discriminatedUnion('type', [
     tabId: z.number().int().optional(),
     audio: z.boolean(),
     mic: z.boolean(),
+    camera: z.boolean().optional(),
+    quality: qualitySchema.optional(),
   }),
   /** From the offscreen bridge: an agent asked to record the active tab. */
   z.object({ type: z.literal('tabStreamId') }),
