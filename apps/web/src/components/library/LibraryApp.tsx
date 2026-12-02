@@ -80,6 +80,7 @@ export function LibraryApp() {
 
   return (
     <AppFrame title="Library" showTitle={false} recording={live}>
+      <CameraPreview recorder={recorder} />
       <section aria-label="Recorder" className="flex flex-col gap-4">
         {live ? (
           <>
@@ -88,7 +89,6 @@ export function LibraryApp() {
           </>
         ) : (
           <div className={HERO_ROW}>
-            <CameraPreview />
             <IdleRecorder recorder={recorder} />
             <Latest data={data} />
           </div>

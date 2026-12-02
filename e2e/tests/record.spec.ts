@@ -148,7 +148,7 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
   await app.getByRole('menuitemradio', { name: '720p' }).click();
   await app.getByRole('switch', { name: 'Camera' }).click();
   // Switching the camera on shows it before recording.
-  const bubble = app.getByLabel('Your camera');
+  const bubble = app.getByLabel('Your camera', { exact: true });
   const preview = bubble.locator('video');
   await expect(bubble).toBeVisible();
   await expect
@@ -161,6 +161,16 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
 
   await app.getByRole('button', { name: 'Start recording' }).click();
   await expect(app.getByText('Recording', { exact: true })).toBeVisible();
+  // The camera circle stays on the page while recording.
+  await expect(app.getByLabel('Your camera', { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      app
+        .getByLabel('Your camera', { exact: true })
+        .locator('video')
+        .evaluate((v: HTMLVideoElement) => v.videoWidth),
+    )
+    .toBeGreaterThan(0);
   // The camera can leave and come back while recording.
   await app.getByRole('button', { name: 'Turn camera off' }).click();
   await app.getByRole('button', { name: 'Turn camera on' }).click();
