@@ -20,6 +20,7 @@ import {
   MicOffIcon,
   MoveBadge,
   PauseIcon,
+  PinIcon,
   PlayIcon,
   ScreenIcon,
   SpeakerIcon,
@@ -27,6 +28,7 @@ import {
   Spinner,
   StopIcon,
   TabIcon,
+  TrashIcon,
   WindowIcon,
   cx,
   useCircleDrag,
@@ -35,7 +37,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { audioLevel, liveVideoTrack } from '@/lib/recording';
 import { listMicrophones, useRecordingPrefs, type Microphone } from '@/lib/recording-prefs';
 import type { RecorderApi } from '@/lib/use-recorder';
-import { KeepOnTopButton, openFloating } from '../FloatingControls';
+import { KeepOnTopPill, openFloating } from '../FloatingControls';
 import { ChoiceMenu } from './ChoiceMenu';
 
 const SOURCES: { value: CaptureSource; label: string; icon: ReactNode }[] = [
@@ -410,8 +412,10 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [addMarker]);
 
+  const pill =
+    'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium shadow-[inset_0_0_0_1px_#35353B]';
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
+    <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
       <div className={shell}>
         <Wave live paused={paused} />
         <div className="flex items-center gap-3">
@@ -429,53 +433,13 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
             {clock(recorder.elapsedMs)}
           </span>
           <p className="ml-auto text-right font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-zinc-300">
-            <span className={paused ? 'text-zinc-400' : 'text-[#E9A196]'}>
+            <span className={paused ? 'text-zinc-300' : 'text-[#E9A196]'}>
               {paused ? 'Paused' : 'Recording'}
             </span>
             <span className="block text-zinc-400">M adds a marker</span>
           </p>
         </div>
-        <div className="flex items-center justify-center gap-2">
-          {LIVE_SWITCHES.map(({ source, off, on, icons }) => {
-            const value = recorder.sources[source];
-            // Shared sound can be added to a recording that started without it.
-            if (value === null && source !== 'system') return null;
-            return (
-              <button
-                key={source}
-                type="button"
-                aria-label={value === null ? 'Add sound' : value ? off : on}
-                title={value === null ? 'Add sound' : value ? off : on}
-                onClick={() => void recorder.setSource(source, !value)}
-                className={cx(
-                  'grid h-9 w-9 place-items-center rounded-full',
-                  value
-                    ? 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]'
-                    : 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]',
-                )}
-              >
-                {value ? icons[0] : icons[1]}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex items-center justify-center gap-3 pt-1">
-          <Round label="Add marker" onClick={() => recorder.addMarker()}>
-            <MarkerIcon width={20} height={20} />
-          </Round>
-          <Round
-            big
-            red
-            label={paused ? 'Resume' : 'Pause'}
-            onClick={paused ? recorder.resume : recorder.pause}
-          >
-            {paused ? <PlayIcon width={24} height={24} /> : <PauseIcon width={24} height={24} />}
-          </Round>
-          <Round light label="Stop and save" onClick={recorder.stop}>
-            <StopIcon width={18} height={18} />
-          </Round>
-        </div>
-        <div className="flex items-center justify-between gap-2 text-[13px]">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => {
@@ -483,45 +447,103 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
                 recorder.discard();
               }
             }}
-            className="rounded-full px-3 py-1.5 text-zinc-400 hover:text-white"
+            className={cx(
+              pill,
+              'bg-[#E0523F]/15 text-[#F0A79C] shadow-[inset_0_0_0_1px_rgb(224_82_63/0.4)] hover:bg-[#E0523F]/25',
+            )}
           >
+            <TrashIcon width={14} height={14} />
             Discard
           </button>
-          <KeepOnTopButton className="h-8 rounded-full bg-[#232328] px-3 text-[12px] text-zinc-300 hover:bg-[#2C2C32]" />
+          <div className="flex items-center gap-1.5">
+            {LIVE_SWITCHES.map(({ source, off, on, icons }) => {
+              const value = recorder.sources[source];
+              // Shared sound can be added to a recording that started without it.
+              if (value === null && source !== 'system') return null;
+              return (
+                <button
+                  key={source}
+                  type="button"
+                  aria-label={value === null ? 'Add sound' : value ? off : on}
+                  title={value === null ? 'Add sound' : value ? off : on}
+                  onClick={() => void recorder.setSource(source, !value)}
+                  className={cx(
+                    'grid h-9 w-9 place-items-center rounded-full',
+                    value
+                      ? 'bg-[#2E2E34] text-zinc-100 shadow-[inset_0_0_0_1px_#3C3C43] hover:bg-[#383840]'
+                      : 'bg-[#1F1F23] text-zinc-500 hover:bg-[#2A2A2F]',
+                  )}
+                >
+                  {value ? icons[0] : icons[1]}
+                </button>
+              );
+            })}
+          </div>
+          <KeepOnTopPill
+            className={cx(pill, 'bg-[#26262B] text-zinc-200 hover:bg-[#2F2F35]')}
+            onClassName="!bg-[#F4F4F5] !text-[#18181B] shadow-none hover:!bg-white"
+          >
+            <PinIcon width={14} height={14} />
+          </KeepOnTopPill>
+        </div>
+        <div className="flex items-start justify-center gap-5 pt-1">
+          <div className="flex flex-col items-center gap-1.5 text-[11px] text-zinc-400">
+            <Round label="Add marker" onClick={() => recorder.addMarker()}>
+              <MarkerIcon width={20} height={20} />
+            </Round>
+            <span aria-hidden="true">Marker</span>
+          </div>
+          <div className="flex flex-col items-center gap-1.5 text-[11px] text-zinc-400">
+            <Round
+              big
+              red
+              label={paused ? 'Resume' : 'Pause'}
+              onClick={paused ? recorder.resume : recorder.pause}
+            >
+              {paused ? <PlayIcon width={24} height={24} /> : <PauseIcon width={24} height={24} />}
+            </Round>
+            <span aria-hidden="true">{paused ? 'Resume' : 'Pause'}</span>
+          </div>
+          <div className="flex flex-col items-center gap-1.5 text-[11px] text-zinc-400">
+            <Round light label="Stop and save" onClick={recorder.stop}>
+              <StopIcon width={18} height={18} />
+            </Round>
+            <span aria-hidden="true">Stop</span>
+          </div>
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid min-w-0 gap-4 rounded-[28px] bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <LivePreview paused={paused} recorder={recorder} />
-        <div className="rounded-[28px] bg-surface p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold tracking-normal">Markers</h2>
-            <span className="text-xs tabular-nums text-muted">{recorder.markers.length}</span>
-          </div>
+        <div className="flex min-w-0 flex-col">
+          <h2 className="text-sm font-semibold tracking-normal">
+            Chapters <span className="font-normal text-muted">{recorder.markers.length}</span>
+          </h2>
           {recorder.markers.length === 0 ? (
             <p className="mt-3 text-sm text-muted">
               Add a marker before each step. They become chapters in the player.
             </p>
           ) : (
-            <ol className="mt-3 space-y-1 text-sm" aria-live="polite">
+            <ol className="mt-2 text-sm" aria-live="polite">
               {recorder.markers.map((m, i) => (
                 <li
                   key={`${m.atMs}-${i}`}
                   className={cx(
-                    'flex gap-3 rounded-xl px-3 py-2',
-                    i === recorder.markers.length - 1 && 'bg-raised',
+                    'flex items-center gap-3 border-t border-line py-2.5',
+                    i === recorder.markers.length - 1 &&
+                      '-mx-2 rounded-xl border-transparent bg-raised px-2',
                   )}
                 >
-                  <span className="w-11 shrink-0 font-mono text-xs leading-5 text-muted">
+                  <span className="w-10 shrink-0 font-mono text-xs text-muted">
                     {formatDuration(m.atMs)}
                   </span>
-                  {m.label}
+                  <span className="min-w-0 truncate">{m.label}</span>
                 </li>
               ))}
             </ol>
           )}
           <form
-            className="mt-3 flex gap-2"
+            className="mt-auto flex gap-2 pt-4"
             onSubmit={(e) => {
               e.preventDefault();
               recorder.addMarker(label);
@@ -536,7 +558,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               maxLength={200}
-              placeholder="Label the next marker"
+              placeholder="Name the next one"
               className="min-w-0 flex-1 rounded-full bg-raised px-4 py-2 text-sm placeholder:text-faint"
             />
             <Button type="submit" variant="ink" size="sm">
@@ -647,7 +669,7 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
   return (
     <figure
       ref={stage}
-      className="relative m-0 aspect-video w-full overflow-hidden rounded-[28px] bg-black"
+      className="relative m-0 aspect-video w-full self-start overflow-hidden rounded-[18px] bg-black"
     >
       <video
         ref={ref}
