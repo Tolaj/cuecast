@@ -148,8 +148,9 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
   await app.getByRole('menuitemradio', { name: '720p' }).click();
   await app.getByRole('switch', { name: 'Camera' }).click();
   // Switching the camera on shows it before recording.
-  const preview = app.getByLabel('Your camera');
-  await expect(preview).toBeVisible();
+  const bubble = app.getByLabel('Your camera');
+  const preview = bubble.locator('video');
+  await expect(bubble).toBeVisible();
   await expect
     .poll(() => preview.evaluate((v: HTMLVideoElement) => v.videoWidth))
     .toBeGreaterThan(0);

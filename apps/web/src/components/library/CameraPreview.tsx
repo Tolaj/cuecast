@@ -1,15 +1,16 @@
 'use client';
 
-import { isCameraSupported } from '@cuecast/core';
+import { bubbleRect, isCameraSupported } from '@cuecast/core';
+import { cx, useCircleDrag } from '@cuecast/ui';
 import { useEffect, useRef, useState } from 'react';
-import { useRecordingPrefs } from '@/lib/recording-prefs';
+import { saveCameraPosition, useRecordingPrefs } from '@/lib/recording-prefs';
 
 export const RELEASE_CAMERA = 'cuecast:release-camera';
 export const RETURN_CAMERA = 'cuecast:return-camera';
 
 /**
- * Your camera, live, over the card while the camera is switched on and nothing is recording, so
- * you see yourself before you start. It fills the box it lies in.
+ * Your camera as the circle that will be drawn in the recording, live, over the picture box while
+ * the camera is on and nothing is recording. Drag it where you want it.
  */
 export function CameraPreview() {
   const [prefs, update] = useRecordingPrefs();
@@ -63,19 +64,60 @@ export function CameraPreview() {
     };
   }, [on, update]);
 
+  const stage = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() =>
+      setBox({ width: el.clientWidth, height: el.clientHeight }),
+    );
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [on]);
+
+  const position = prefs.cameraPosition;
+  const circle = bubbleRect(box.width, box.height, position);
+  const { handlers, dragging } = useCircleDrag(
+    () => {
+      const outer = stage.current!.getBoundingClientRect();
+      const first = bubbleRect(box.width, box.height, { x: 0, y: 0 });
+      const last = bubbleRect(box.width, box.height, { x: 1, y: 1 });
+      return {
+        left: outer.left + first.x,
+        top: outer.top + first.y,
+        width: last.x - first.x,
+        height: last.y - first.y,
+      };
+    },
+    position,
+    (to) => saveCameraPosition(to),
+  );
+
   if (!on) return null;
+  // The camera sits as a circle where it will be in the recording, and can be moved there.
   return (
-    <div className="absolute inset-0 z-10 bg-[#ECEAE5]">
-      <video
-        ref={ref}
-        muted
-        playsInline
-        aria-label="Your camera"
-        className="h-full w-full -scale-x-100 object-cover"
-      />
-      <span className="absolute left-3 top-3 rounded-full bg-[#14152E]/75 px-3 py-1 text-xs font-medium text-white">
-        Camera preview
-      </span>
+    <div ref={stage} className="pointer-events-none absolute inset-0 z-10">
+      {box.width > 0 && (
+        <div
+          {...handlers}
+          role="img"
+          aria-label="Your camera"
+          title="Drag to move your camera"
+          className={cx(
+            'pointer-events-auto absolute touch-none overflow-hidden rounded-full bg-[#ECEAE5] shadow-[0_0_0_2px_#fff,0_6px_18px_rgb(0_0_0/0.25)]',
+            dragging ? 'cursor-grabbing' : 'cursor-grab',
+          )}
+          style={{ left: circle.x, top: circle.y, width: circle.size, height: circle.size }}
+        >
+          <video
+            ref={ref}
+            muted
+            playsInline
+            className="pointer-events-none h-full w-full -scale-x-100 object-cover"
+          />
+        </div>
+      )}
     </div>
   );
 }
