@@ -10,7 +10,7 @@ import {
   cx,
   type RecorderWidgetProps,
 } from '@cuecast/ui';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { audioLevel, liveCameraTrack, liveScreenTrack } from '@/lib/recording';
 import { useRecorder } from '@/lib/use-recorder';
@@ -187,6 +187,38 @@ function FloatingBar({ win }: { win: Window }) {
         }
       />
     </div>
+  );
+}
+
+/**
+ * "Keep on top" as a pill for the dark recorder: it says what it does, and once the controls
+ * float it says so (`onClassName` styles that state). Only in browsers with Document
+ * Picture-in-Picture (Chrome, Edge).
+ */
+export function KeepOnTopPill({
+  className,
+  onClassName,
+  children,
+}: {
+  className?: string;
+  onClassName?: string;
+  /** The icon. */
+  children: ReactNode;
+}) {
+  const open = useFloatingOpen();
+  if (!pipApi()) return null;
+  return (
+    <button
+      type="button"
+      aria-pressed={open}
+      aria-label={open ? 'Stop floating' : 'Keep on top'}
+      title={open ? 'Stop floating' : 'Keep the recording controls above every tab and app'}
+      onClick={() => (open ? closeFloating() : void openFloating())}
+      className={cx(className, open && onClassName)}
+    >
+      {children}
+      {open ? 'On top' : 'Keep on top'}
+    </button>
   );
 }
 
