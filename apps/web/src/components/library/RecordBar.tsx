@@ -20,9 +20,10 @@ import {
   MicOffIcon,
   MoveBadge,
   PauseIcon,
-  PinIcon,
+  PipIcon,
   PlayIcon,
   ScreenIcon,
+  SlidersIcon,
   SpeakerIcon,
   SpeakerOffIcon,
   Spinner,
@@ -338,8 +339,9 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
         <ChoiceMenu
           label="Video quality"
           short="Quality"
-          hideShort
+          iconOnly
           buttonClassName={PILL}
+          icon={<SlidersIcon width={16} height={16} />}
           summary={`${resolutionLabel(resolution)}${frameRate === 60 ? ' · 60 fps' : ''}`}
           groups={[
             {
@@ -448,8 +450,6 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [addMarker]);
 
-  const pill =
-    'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium shadow-[inset_0_0_0_1px_#35353B]';
   return (
     <div className={HERO_ROW}>
       <div className={shell}>
@@ -478,18 +478,16 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 [&>:first-child]:justify-self-start [&>:last-child]:justify-self-end">
           <button
             type="button"
+            aria-label="Discard"
+            title="Discard this recording"
             onClick={() => {
               if (window.confirm('Discard this recording? Nothing will be saved.')) {
                 recorder.discard();
               }
             }}
-            className={cx(
-              pill,
-              'bg-[#E0523F]/15 text-[#F0A79C] shadow-[inset_0_0_0_1px_rgb(224_82_63/0.4)] hover:bg-[#E0523F]/25',
-            )}
+            className="grid h-8 w-8 place-items-center rounded-full bg-[#E0523F]/15 text-[#F0A79C] shadow-[inset_0_0_0_1px_rgb(224_82_63/0.4)] hover:bg-[#E0523F]/25"
           >
-            <TrashIcon width={14} height={14} />
-            Discard
+            <TrashIcon width={15} height={15} />
           </button>
           <div className="flex items-center gap-1.5">
             {LIVE_SWITCHES.map(({ source, off, on, icons }) => {
@@ -516,10 +514,10 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
             })}
           </div>
           <KeepOnTopPill
-            className={cx(pill, 'bg-[#26262B] text-zinc-200 hover:bg-[#2F2F35]')}
+            className="grid h-8 w-8 place-items-center rounded-full bg-[#26262B] text-zinc-200 shadow-[inset_0_0_0_1px_#35353B] hover:bg-[#2F2F35]"
             onClassName="!bg-[#F4F4F5] !text-[#18181B] shadow-none hover:!bg-white"
           >
-            <PinIcon width={14} height={14} />
+            <PipIcon width={16} height={16} />
           </KeepOnTopPill>
         </div>
         <div className="flex h-[88px] items-start justify-center gap-5">
