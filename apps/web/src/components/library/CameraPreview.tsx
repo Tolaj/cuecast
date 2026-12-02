@@ -3,8 +3,6 @@
 import { bubbleRect, isCameraSupported } from '@cuecast/core';
 import { cx, useCircleDrag } from '@cuecast/ui';
 import { useEffect, useRef, useState } from 'react';
-import { liveCameraTrack } from '@/lib/recording';
-import type { RecorderApi } from '@/lib/use-recorder';
 import { saveCameraPosition, useRecordingPrefs } from '@/lib/recording-prefs';
 
 export const RELEASE_CAMERA = 'cuecast:release-camera';
@@ -12,11 +10,9 @@ export const RETURN_CAMERA = 'cuecast:return-camera';
 
 /**
  * Your camera as the circle that will be drawn in the recording, live, over the page while
- * the camera is on and nothing is recording. Drag it where you want it.
+ * the camera is on and nothing is recording; once recording, the recorded picture shows it. Drag it where you want it.
  */
-export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
-  const live = recorder.state !== 'idle' && recorder.state !== 'starting';
-  const recordingCamera = live && recorder.sources.camera === true;
+export function CameraPreview({ recording }: { recording: boolean }) {
   const [prefs, update] = useRecordingPrefs();
   const ref = useRef<HTMLVideoElement>(null);
   const [supported, setSupported] = useState(false);
@@ -41,23 +37,11 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
     document.addEventListener('visibilitychange', sync);
     return () => document.removeEventListener('visibilitychange', sync);
   }, []);
-  // While recording it shows the recording's own camera, so nothing is opened twice.
-  const on = visible && (live ? recordingCamera : supported && prefs.camera && !held);
+  // Only before recording: the recording draws the circle itself, and the live preview shows it.
+  const on = visible && supported && prefs.camera && !held && !recording;
 
   useEffect(() => {
-    if (!on || !live) return;
-    const track = liveCameraTrack();
-    const v = ref.current;
-    if (!track || !v) return;
-    v.srcObject = new MediaStream([track]);
-    void v.play().catch(() => {});
-    return () => {
-      v.srcObject = null;
-    };
-  }, [on, live]);
-
-  useEffect(() => {
-    if (!on || live) return;
+    if (!on) return;
     let stream: MediaStream | undefined;
     let gone = false;
     navigator.mediaDevices
@@ -79,7 +63,7 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
       gone = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [on, live, update]);
+  }, [on, update]);
 
   const stage = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -93,7 +77,7 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
     return () => watch.disconnect();
   }, [on]);
 
-  const position = live ? recorder.cameraPosition : prefs.cameraPosition;
+  const position = prefs.cameraPosition;
   const circle = bubbleRect(box.width, box.height, position);
   const { handlers, dragging } = useCircleDrag(
     () => {
@@ -108,7 +92,7 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
       };
     },
     position,
-    (to) => (live ? recorder.setCameraPosition(to) : saveCameraPosition(to)),
+    (to) => saveCameraPosition(to),
   );
 
   if (!on) return null;

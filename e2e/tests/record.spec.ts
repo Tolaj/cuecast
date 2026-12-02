@@ -161,16 +161,16 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
 
   await app.getByRole('button', { name: 'Start recording' }).click();
   await expect(app.getByText('Recording', { exact: true })).toBeVisible();
-  // The camera circle stays on the page while recording.
-  await expect(app.getByLabel('Your camera', { exact: true })).toBeVisible();
+  // The recording draws the circle; the page doesn't add a second one over it.
+  await expect(app.getByLabel('Your camera', { exact: true })).toHaveCount(0);
+  // The live preview is drawn small and not every frame.
   await expect
     .poll(() =>
       app
-        .getByLabel('Your camera', { exact: true })
-        .locator('video')
-        .evaluate((v: HTMLVideoElement) => v.videoWidth),
+        .getByLabel('Live preview of what is being recorded')
+        .evaluate((c: HTMLCanvasElement) => c.width),
     )
-    .toBeGreaterThan(0);
+    .toBe(640);
   // The camera can leave and come back while recording.
   await app.getByRole('button', { name: 'Turn camera off' }).click();
   await app.getByRole('button', { name: 'Turn camera on' }).click();
@@ -330,10 +330,6 @@ test('the camera can be dragged on the page and in the floating window', async (
   await app.goto('/library');
   await app.getByRole('switch', { name: 'Camera' }).click();
   await expect(app.getByRole('switch', { name: 'Camera' })).toBeChecked();
-  const floating = ctx.waitForEvent('page');
-  await app.getByRole('button', { name: 'Start recording' }).click();
-  const pip = await floating;
-  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
   const saved = () =>
     app.evaluate(
       () =>
@@ -341,9 +337,7 @@ test('the camera can be dragged on the page and in the floating window', async (
           .cameraPosition,
     );
 
-  // The live preview only shows; the circle that floats over the page is what moves.
-  await expect(app.getByRole('button', { name: 'Move your camera' })).toHaveCount(0);
-  await expect(app.locator('[data-drag-hint]')).toHaveCount(0);
+  // Before recording, the circle that floats over the page is what moves.
   const handle = app.getByLabel('Your camera', { exact: true });
   await expect(handle).toBeVisible();
   const from = (await handle.boundingBox())!;
@@ -355,6 +349,14 @@ test('the camera can be dragged on the page and in the floating window', async (
   const moved = (await handle.boundingBox())!;
   expect(moved.x).toBeGreaterThan(640);
   expect(moved.y).toBeLessThan(360);
+
+  const floating = ctx.waitForEvent('page');
+  await app.getByRole('button', { name: 'Start recording' }).click();
+  const pip = await floating;
+  await expect(app.getByText('Recording', { exact: true })).toBeVisible();
+  // While recording, the live preview only shows, and the page adds no second circle.
+  await expect(app.getByRole('button', { name: 'Move your camera' })).toHaveCount(0);
+  await expect(handle).toHaveCount(0);
   await app.waitForTimeout(2500);
 
   // In the floating window, a click opens the frame, and a second one closes it.
@@ -378,8 +380,6 @@ test('the camera can be dragged on the page and in the floating window', async (
   await pip.mouse.move(0, grab.y + 400, { steps: 5 });
   await pip.mouse.up();
   await expect.poll(saved).toEqual({ x: 0, y: 1 });
-  // The circle on the page follows.
-  await expect.poll(async () => (await handle.boundingBox())!.x).toBeLessThan(60);
   await move.click();
   await expect.poll(height).toBe(tall - 148);
   await expect(face).toHaveCount(0);
@@ -390,9 +390,8 @@ test('the camera can be dragged on the page and in the floating window', async (
   await pip.getByRole('button', { name: 'Camera', exact: true }).click();
   await expect.poll(height).toBe(tall - 148);
   await expect(move).toHaveCount(0);
-  await expect(handle).toHaveCount(0);
   await pip.getByRole('button', { name: 'Camera', exact: true }).click();
-  await expect(handle).toBeVisible();
+  await expect(move).toBeVisible();
 
   await app.waitForTimeout(2500);
   await app.getByRole('button', { name: 'Stop and save' }).click();

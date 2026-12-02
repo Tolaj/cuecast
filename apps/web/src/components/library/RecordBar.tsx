@@ -5,6 +5,7 @@ import {
   RESOLUTIONS,
   formatDuration,
   isCameraSupported,
+  videoFrames,
   resolutionLabel,
   type CaptureSource,
   type SourceName,
@@ -606,20 +607,61 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
 
 /** What is being captured, live. Muted: the recording keeps its audio. */
 function LivePreview({ paused, recorder }: { paused: boolean; recorder: RecorderApi }) {
-  const ref = useRef<HTMLVideoElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const [has, setHas] = useState(false);
   const ratio = recorder.picture ? recorder.picture.width / recorder.picture.height : 16 / 10;
+  // Where the browser can read frames, the preview is a small picture drawn about 8 times a second.
+  // A video element would show every frame of a screen-sized picture, and with this very page on
+  // that screen, each one would be drawn again inside the next.
+  const frames = isCameraSupported();
   useEffect(() => {
     const track = liveVideoTrack();
-    const v = ref.current;
     setHas(!!track);
-    if (!track || !v) return;
-    v.srcObject = new MediaStream([track]);
-    void v.play().catch(() => {});
+    if (!track) return;
+    if (!frames) {
+      const v = video.current;
+      if (!v) return;
+      v.srcObject = new MediaStream([track]);
+      void v.play().catch(() => {});
+      return () => {
+        v.srcObject = null;
+      };
+    }
+    const reader = videoFrames(track.clone());
+    let stopped = false;
+    let last = 0;
+    void (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done || stopped) return void value?.close();
+          const now = performance.now();
+          const c = canvas.current;
+          if (c && !document.hidden && now - last >= 120) {
+            last = now;
+            const width = 640;
+            const height = Math.max(
+              1,
+              Math.round((width * value.displayHeight) / value.displayWidth),
+            );
+            if (c.width !== width || c.height !== height) {
+              c.width = width;
+              c.height = height;
+            }
+            c.getContext('2d')?.drawImage(value, 0, 0, width, height);
+          }
+          value.close();
+        }
+      } catch {
+        // The recording ended.
+      }
+    })();
     return () => {
-      v.srcObject = null;
+      stopped = true;
+      void reader.cancel().catch(() => {});
     };
-  }, []);
+  }, [frames]);
   return (
     <figure
       style={
@@ -631,13 +673,22 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
       }
       className="relative m-0 w-full overflow-hidden rounded-[22px] bg-[#ECEAE5] min-[1260px]:h-[var(--fh)] min-[1260px]:w-auto min-[1260px]:flex-none min-[1260px]:self-center"
     >
-      <video
-        ref={ref}
-        muted
-        playsInline
-        aria-label="Live preview of what is being recorded"
-        className={cx('h-full w-full object-cover', paused && 'opacity-40')}
-      />
+      {frames ? (
+        <canvas
+          ref={canvas}
+          role="img"
+          aria-label="Live preview of what is being recorded"
+          className={cx('h-full w-full object-cover', paused && 'opacity-40')}
+        />
+      ) : (
+        <video
+          ref={video}
+          muted
+          playsInline
+          aria-label="Live preview of what is being recorded"
+          className={cx('h-full w-full object-cover', paused && 'opacity-40')}
+        />
+      )}
       {!has && (
         <figcaption className="absolute inset-0 grid place-items-center text-sm text-muted">
           Preview not available

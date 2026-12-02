@@ -80,7 +80,7 @@ export function LibraryApp() {
 
   return (
     <AppFrame title="Library" showTitle={false} recording={live}>
-      <CameraPreview recorder={recorder} />
+      <CameraPreview recording={recorder.state !== 'idle'} />
       <section aria-label="Recorder" className="flex flex-col gap-4">
         {live ? (
           <>
