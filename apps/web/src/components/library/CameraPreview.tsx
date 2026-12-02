@@ -43,18 +43,14 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
       window.removeEventListener(RETURN_CAMERA, free);
     };
   }, []);
-  // Nothing to show while the tab is out of sight, so the camera is let go (and its light goes off).
+  // Focus doesn't count: the floating controls take it while recording. Nothing to show while the tab is out of sight, so the camera is let go (and its light goes off).
   const [visible, setVisible] = useState(true);
   useEffect(() => {
-    const sync = () => setVisible(!document.hidden && document.hasFocus());
+    const sync = () => setVisible(!document.hidden);
     sync();
     document.addEventListener('visibilitychange', sync);
-    window.addEventListener('focus', sync);
-    window.addEventListener('blur', sync);
     return () => {
       document.removeEventListener('visibilitychange', sync);
-      window.removeEventListener('focus', sync);
-      window.removeEventListener('blur', sync);
     };
   }, []);
   // While recording it shows the recording's own camera, so nothing is opened twice.
