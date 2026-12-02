@@ -52,12 +52,16 @@ export function loadPrefs(): RecordingPrefs {
   }
 }
 
+const CHANGED = 'cuecast:rec-prefs-changed';
+
 function savePrefs(prefs: RecordingPrefs): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(prefs));
   } catch {
     // Private windows may refuse to store it; the choice still holds until reload.
   }
+  // Other parts of the page (the camera preview) follow the choices.
+  queueMicrotask(() => window.dispatchEvent(new Event(CHANGED)));
 }
 
 /** Moved while recording, outside the choices the record bar holds. */
@@ -67,7 +71,16 @@ export function saveCameraPosition(cameraPosition: BubblePosition): void {
 
 export function useRecordingPrefs(): [RecordingPrefs, (patch: Partial<RecordingPrefs>) => void] {
   const [prefs, setPrefs] = useState(DEFAULT_PREFS);
-  useEffect(() => setPrefs(loadPrefs()), []);
+  useEffect(() => {
+    setPrefs(loadPrefs());
+    const follow = () =>
+      setPrefs((cur) => {
+        const saved = loadPrefs();
+        return JSON.stringify(saved) === JSON.stringify(cur) ? cur : saved;
+      });
+    window.addEventListener(CHANGED, follow);
+    return () => window.removeEventListener(CHANGED, follow);
+  }, []);
   const update = useCallback((patch: Partial<RecordingPrefs>) => {
     setPrefs((current) => {
       // The camera may have been moved since these were read.

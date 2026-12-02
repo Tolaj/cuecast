@@ -19,6 +19,7 @@ import { RecoveryNotice } from '../RecoveryNotice';
 import { ShareDialog } from '../ShareDialog';
 import { SignInDialog } from '../SignInDialog';
 import { useObjectUrl } from '../useObjectUrl';
+import { CameraPreview } from './CameraPreview';
 import { HERO_ROW, IdleRecorder, LiveRecorder } from './RecordBar';
 import { RecordingRow } from './RecordingRow';
 import { buildRows, type LibraryRow } from './rows';
@@ -128,6 +129,7 @@ function Latest({ data }: { data: ReturnType<typeof useRows> }) {
   return (
     <div className={cx(card, 'flex flex-col gap-6 p-5 sm:flex-row sm:items-center')}>
       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[22px] thumb-placeholder sm:w-[46%] sm:shrink-0">
+        <CameraPreview />
         {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
         {!loadedAll ? (
           <Skeleton className="absolute inset-0 !rounded-none" />

@@ -46,6 +46,7 @@ import { audioLevel, liveVideoTrack } from '@/lib/recording';
 import { listMicrophones, useRecordingPrefs, type Microphone } from '@/lib/recording-prefs';
 import type { RecorderApi } from '@/lib/use-recorder';
 import { KeepOnTopPill, openFloating } from '../FloatingControls';
+import { RELEASE_CAMERA, RETURN_CAMERA } from './CameraPreview';
 import { ChoiceMenu } from './ChoiceMenu';
 
 const SOURCES: { value: CaptureSource; label: string; icon: ReactNode }[] = [
@@ -212,8 +213,25 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
   const chosen = found.find((m) => m.id === prefs.micDeviceId) ?? found[0];
   const { resolution, frameRate } = prefs.quality;
 
+  const [cameraDenied, setCameraDenied] = useState(false);
+  // Turned on only once the browser says yes, so the preview and the recording can use it.
+  const toggleCamera = async () => {
+    if (prefs.camera) return update({ camera: false });
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      for (const t of stream.getTracks()) t.stop();
+      setCameraDenied(false);
+      update({ camera: true });
+    } catch {
+      setCameraDenied(true);
+    }
+  };
+
   const start = async () => {
     setStarting(true);
+    // The camera preview lets go of the camera first, so the recording gets it alone.
+    window.dispatchEvent(new Event(RELEASE_CAMERA));
+    await new Promise((r) => setTimeout(r, 200));
     const started = recorder.start({
       source,
       systemAudio: prefs.systemAudio,
@@ -226,11 +244,12 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
     // there when you switch to the tab, window or app you're recording.
     void openFloating().catch(() => {});
     await started;
+    window.dispatchEvent(new Event(RETURN_CAMERA));
     setStarting(false);
   };
 
   return (
-    <div className={shell}>
+    <div className={cx(shell, 'relative')}>
       {!recorder.supported && (
         <p role="alert" className="rounded-2xl bg-warn-soft px-4 py-3 text-sm text-warn">
           Screen recording isn&apos;t available in this browser. Use Chrome, Edge or Firefox on a
@@ -238,6 +257,14 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
         </p>
       )}
       <Wave live={false} paused={false} />
+      {cameraDenied && (
+        <p
+          role="status"
+          className="absolute left-4 right-4 top-[74px] z-10 rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn"
+        >
+          Allow the camera in your browser&apos;s address bar to use it.
+        </p>
+      )}
       <div className="flex h-10 items-center gap-3">
         <span className="h-2.5 w-2.5 rounded-full bg-[#E0523F]" aria-hidden="true" />
         <span className="text-[32px] font-light leading-none tracking-[-0.02em] tabular-nums">
@@ -318,11 +345,7 @@ export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
             ]}
           />
           {cameraSupported && (
-            <Toggle
-              label="Camera"
-              on={prefs.camera}
-              onClick={() => update({ camera: !prefs.camera })}
-            >
+            <Toggle label="Camera" on={prefs.camera} onClick={() => void toggleCamera()}>
               {prefs.camera ? (
                 <CameraIcon width={16} height={16} />
               ) : (

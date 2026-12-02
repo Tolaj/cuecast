@@ -147,6 +147,12 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
   await app.getByRole('button', { name: /^Quality/ }).click();
   await app.getByRole('menuitemradio', { name: '720p' }).click();
   await app.getByRole('switch', { name: 'Camera' }).click();
+  // Switching the camera on shows it before recording.
+  const preview = app.getByLabel('Your camera');
+  await expect(preview).toBeVisible();
+  await expect
+    .poll(() => preview.evaluate((v: HTMLVideoElement) => v.videoWidth))
+    .toBeGreaterThan(0);
   // The choices are remembered.
   await app.reload();
   await expect(app.getByRole('button', { name: 'Quality 720p' })).toBeVisible();
@@ -168,9 +174,15 @@ test('records at the chosen quality, with the camera drawn in a corner', async (
     .click();
   const video = app.locator('video');
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1);
+  // Seeking works once the player knows the length.
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => Number.isFinite(v.duration)))
+    .toBe(true);
   const picture = await video.evaluate(async (v: HTMLVideoElement) => {
     await new Promise<void>((done) => {
       v.onseeked = () => done();
+      // A seek that lands where the video already is can say nothing; don't wait forever.
+      setTimeout(done, 3000);
       v.currentTime = 2;
     });
     const canvas = document.createElement('canvas');
@@ -270,12 +282,18 @@ test('a camera left off at the start can join the recording', async ({ browser }
     .click();
   const video = app.locator('video');
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1);
+  // Seeking works once the player knows the length.
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => Number.isFinite(v.duration)))
+    .toBe(true);
   // Where the circle goes: white page before the camera joined, the camera after.
   const [before, after] = await video.evaluate(async (v: HTMLVideoElement) => {
     const canvas = document.createElement('canvas');
     const at = async (time: number) => {
       await new Promise<void>((done) => {
         v.onseeked = () => done();
+        // A seek that lands where the video already is can say nothing; don't wait forever.
+        setTimeout(done, 3000);
         v.currentTime = time;
       });
       canvas.width = v.videoWidth;
@@ -300,6 +318,7 @@ test('the camera can be dragged on the preview and in the floating window', asyn
   const app = await ctx.newPage();
   await app.goto('/library');
   await app.getByRole('switch', { name: 'Camera' }).click();
+  await expect(app.getByRole('switch', { name: 'Camera' })).toBeChecked();
   const floating = ctx.waitForEvent('page');
   await app.getByRole('button', { name: 'Start recording' }).click();
   const pip = await floating;
@@ -376,12 +395,18 @@ test('the camera can be dragged on the preview and in the floating window', asyn
     .click();
   const video = app.locator('video');
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1);
+  // Seeking works once the player knows the length.
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => Number.isFinite(v.duration)))
+    .toBe(true);
   // The camera (a green test picture) was top right at first and bottom left at the end.
   const [early, late] = await video.evaluate(async (v: HTMLVideoElement) => {
     const canvas = document.createElement('canvas');
     const at = async (time: number) => {
       await new Promise<void>((done) => {
         v.onseeked = () => done();
+        // A seek that lands where the video already is can say nothing; don't wait forever.
+        setTimeout(done, 3000);
         v.currentTime = time;
       });
       canvas.width = v.videoWidth;
