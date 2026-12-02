@@ -8,6 +8,7 @@ export interface Choice {
   label: string;
   checked: boolean;
   onSelect: () => void;
+  icon?: ReactNode;
 }
 
 export interface ChoiceGroup {
@@ -141,6 +142,7 @@ export function ChoiceMenu({
                   <span className="w-4 shrink-0">
                     {c.checked && <CheckIcon width={14} height={14} />}
                   </span>
+                  {c.icon}
                   <span className="truncate">{c.label}</span>
                 </button>
               ))}
