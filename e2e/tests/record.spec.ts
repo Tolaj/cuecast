@@ -368,15 +368,12 @@ test('the camera can be dragged on the page and in the floating window', async (
   await expect(handle).toBeVisible();
   await app.waitForTimeout(2500);
 
-  // In the floating window, a click opens the frame, and a second one closes it.
-  // A headless window reports a made-up height until it is first resized, so changes are compared.
+  // The floating window is one size: it opens with the camera's frame because the camera is on, and
+  // there is no button for it. (A web page can resize it only in a click, so the frame follows the
+  // camera button.) A headless window reports a made-up height, so changes are compared.
   const height = () => pip.evaluate(() => outerHeight);
-  const first = await height();
-  const move = pip.getByRole('button', { name: 'Move camera', exact: true });
   const face = pip.getByRole('button', { name: 'Move your camera' });
-  await expect(face).toHaveCount(0);
-  await move.click();
-  await expect.poll(height).not.toBe(first);
+  await expect(pip.getByRole('button', { name: 'Move camera', exact: true })).toHaveCount(0);
   await expect(face).toBeVisible();
   for (const video of await pip.locator('[data-camera-frame] video').all())
     await expect
@@ -395,18 +392,14 @@ test('the camera can be dragged on the page and in the floating window', async (
       return `${at.x.toFixed(1)},${at.y.toFixed(1)}`;
     })
     .toBe('0.0,1.0');
-  await move.click();
+
+  // Switching the camera off takes the frame away with it, and on brings it back.
+  await pip.getByRole('button', { name: 'Camera', exact: true }).click();
   await expect.poll(height).toBe(tall - 148);
   await expect(face).toHaveCount(0);
-
-  // Switching the camera off takes the frame away with it.
-  await move.click();
+  await pip.getByRole('button', { name: 'Camera', exact: true }).click();
   await expect.poll(height).toBe(tall);
-  await pip.getByRole('button', { name: 'Camera', exact: true }).click();
-  await expect.poll(height).toBe(tall - 148);
-  await expect(move).toHaveCount(0);
-  await pip.getByRole('button', { name: 'Camera', exact: true }).click();
-  await expect(move).toBeVisible();
+  await expect(face).toBeVisible();
 
   await app.waitForTimeout(2500);
   await app.getByRole('button', { name: 'Stop and save' }).click();
