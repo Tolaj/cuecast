@@ -62,13 +62,22 @@ export function CameraPreview({ recorder }: { recorder: RecorderApi }) {
 
   useEffect(() => {
     if (!on || !live) return;
-    const track = liveCameraTrack();
-    const v = ref.current;
-    if (!track || !v) return;
-    v.srcObject = new MediaStream([track]);
-    void v.play().catch(() => {});
+    // The recorder's camera may not exist yet when recording turns live (or be replaced later), so
+    // keep looking until the video shows the current track.
+    let shown: MediaStreamTrack | null = null;
+    const attach = () => {
+      const track = liveCameraTrack();
+      const v = ref.current;
+      if (!track || !v || track === shown) return;
+      shown = track;
+      v.srcObject = new MediaStream([track]);
+      void v.play().catch(() => {});
+    };
+    attach();
+    const again = setInterval(attach, 250);
     return () => {
-      v.srcObject = null;
+      clearInterval(again);
+      if (ref.current) ref.current.srcObject = null;
     };
   }, [on, live]);
 
