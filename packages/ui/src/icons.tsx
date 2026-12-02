@@ -225,3 +225,10 @@ export const PencilIcon = (p: IconProps) => (
     <path d="M13.5 6.5l4 4" />
   </svg>
 );
+
+export const PinIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M9 4h6l-1 6 3 3H7l3-3z" />
+    <path d="M12 13v7" />
+  </svg>
+);
