@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckIcon, ChevronDownIcon, cx } from '@cuecast/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export interface Choice {
   key: string;
@@ -24,12 +24,21 @@ export function ChoiceMenu({
   summary,
   groups,
   onOpen,
+  icon,
+  iconOnly = false,
+  hideShort = false,
 }: {
   label: string;
   short: string;
   summary: string;
   groups: ChoiceGroup[];
   onOpen?: () => void;
+  /** Shown before the text. */
+  icon?: ReactNode;
+  /** Just the icon; the words stay for screen readers. */
+  iconOnly?: boolean;
+  /** The short name stays for screen readers only. */
+  hideShort?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -79,12 +88,25 @@ export function ChoiceMenu({
           setOpen(!open);
         }}
         className={cx(
-          'flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-raised px-4 text-[13px] hover:bg-line',
+          'flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-raised text-[13px] hover:bg-line',
+          iconOnly ? 'w-9' : 'px-3.5',
           open && 'bg-line',
         )}
       >
-        {short} <span className="max-w-[9rem] truncate text-faint">{summary}</span>
-        <ChevronDownIcon width={13} height={13} />
+        {icon}
+        {iconOnly ? (
+          <span className="sr-only">
+            {short} {summary}
+          </span>
+        ) : (
+          <>
+            {hideShort ? <span className="sr-only">{short} </span> : <>{short} </>}
+            <span className={cx('max-w-[9rem] truncate', !hideShort && 'text-faint')}>
+              {summary}
+            </span>
+            <ChevronDownIcon width={13} height={13} />
+          </>
+        )}
       </button>
       {open && (
         <div
