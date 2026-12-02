@@ -19,7 +19,7 @@ import { RecoveryNotice } from '../RecoveryNotice';
 import { ShareDialog } from '../ShareDialog';
 import { SignInDialog } from '../SignInDialog';
 import { useObjectUrl } from '../useObjectUrl';
-import { IdleRecorder, LiveRecorder } from './RecordBar';
+import { HERO_ROW, IdleRecorder, LiveRecorder } from './RecordBar';
 import { RecordingRow } from './RecordingRow';
 import { buildRows, type LibraryRow } from './rows';
 
@@ -86,7 +86,7 @@ export function LibraryApp() {
             <LiveRecorder recorder={recorder} />
           </>
         ) : (
-          <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
+          <div className={HERO_ROW}>
             <IdleRecorder recorder={recorder} />
             <Latest data={data} />
           </div>

@@ -171,8 +171,12 @@ function Toggle({
   );
 }
 
+/** The row of the recorder and the card beside it has one height, ready or recording. */
+export const HERO_ROW =
+  'grid items-stretch gap-5 lg:h-[316px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]';
+
 const shell =
-  'on-black flex flex-col gap-4 rounded-[28px] bg-[#18181B] p-5 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F]';
+  'on-black flex flex-col justify-between gap-4 rounded-[28px] bg-[#18181B] p-5 text-[#F4F4F5] shadow-[inset_0_0_0_1px_#2A2A2F]';
 
 /** The recorder before you start: sound meter, the choices, and one red button. */
 export function IdleRecorder({ recorder }: { recorder: RecorderApi }) {
@@ -415,7 +419,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
   const pill =
     'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium shadow-[inset_0_0_0_1px_#35353B]';
   return (
-    <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
+    <div className={HERO_ROW}>
       <div className={shell}>
         <Wave live paused={paused} />
         <div className="flex items-center gap-3">
@@ -513,9 +517,9 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
         </div>
       </div>
 
-      <div className="grid min-w-0 gap-4 rounded-[28px] bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      <div className="grid min-h-0 min-w-0 gap-4 rounded-[28px] bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <LivePreview paused={paused} recorder={recorder} />
-        <div className="flex min-w-0 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-col">
           <h2 className="text-sm font-semibold tracking-normal">
             Chapters <span className="font-normal text-muted">{recorder.markers.length}</span>
           </h2>
@@ -524,7 +528,7 @@ export function LiveRecorder({ recorder }: { recorder: RecorderApi }) {
               Add a marker before each step. They become chapters in the player.
             </p>
           ) : (
-            <ol className="mt-2 text-sm" aria-live="polite">
+            <ol className="mt-2 min-h-0 flex-1 overflow-y-auto text-sm" aria-live="polite">
               {recorder.markers.map((m, i) => (
                 <li
                   key={`${m.atMs}-${i}`}
@@ -669,7 +673,7 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
   return (
     <figure
       ref={stage}
-      className="relative m-0 aspect-video w-full self-start overflow-hidden rounded-[18px] bg-black"
+      className="relative m-0 h-full min-h-[200px] w-full overflow-hidden rounded-[22px] bg-[#ECEAE5]"
     >
       <video
         ref={ref}
@@ -679,16 +683,16 @@ function LivePreview({ paused, recorder }: { paused: boolean; recorder: Recorder
         className={cx('h-full w-full object-contain', paused && 'opacity-40')}
       />
       {!has && (
-        <figcaption className="absolute inset-0 grid place-items-center text-sm text-white/70">
+        <figcaption className="absolute inset-0 grid place-items-center text-sm text-muted">
           Preview not available
         </figcaption>
       )}
       {paused && has && (
-        <figcaption className="absolute inset-0 grid place-items-center text-sm font-semibold text-white">
+        <figcaption className="absolute inset-0 grid place-items-center text-sm font-semibold text-ink">
           Paused
         </figcaption>
       )}
-      <span className="absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-1 text-xs font-semibold text-white">
+      <span className="absolute left-3 top-3 rounded-full bg-[#14152E]/75 px-3 py-1 text-xs font-medium text-white">
         Live preview
       </span>
       {has && <CameraHandle stage={stage} recorder={recorder} />}
